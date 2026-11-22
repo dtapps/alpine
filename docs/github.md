@@ -75,6 +75,17 @@ GitHub 的 `cron` 是 UTC，不会跟随仓库时区，所以要把 CNB 的北�
 - fork 仓库里的定时任务默认不启用，需要在 fork 的 Actions 页手动启用（或用 `workflow_dispatch` 手动跑）；
 - 仓库连续 60 天没有提交（issue、PR 也算活动）时，GitHub 会自动停用定时任务，需要手动 `Run workflow` 或提交一次才会恢复。
 
+### 标签同步 workflow：sync-labels.yml
+
+`.github/workflows/sync-labels.yml` 不参与构建，只维护 Issue 标签。它从 [.github/dependabot.yml](../.github/dependabot.yml) 的 `updates[].labels` 里抽出所有标签名去重，为每个标签自动 `gh label create --force`（已存在则更新颜色 / 描述）：
+
+- **触发**：`push` 到任意分支且改动了 `.github/dependabot.yml`，或 `workflow_dispatch` 手动跑。这样往 dependabot 配置里新增一个 `labels` 条目后，仓库里的 Issue 标签会自动跟上，不用手工去建。
+- **颜色**：对标签名取 `md5` 前 6 位做颜色；若前两位是 `ff` / `fe` / `fd`（太浅看不清）则把首字符换成 `0` 压暗。
+- **描述**：固定为 `Auto-synced from dependabot.yml`。
+- **权限**：顶层 `contents: read` + `issues: write`（`gh label create` 需要写 Issue 标签）；用 Actions 内置 `secrets.GITHUB_TOKEN`，不额外配 PAT。
+
+它与 dependabot 的依赖升级是两件事：dependabot 负责提 PR 升级 action / 基础镜像，这个 workflow 只负责让 dependabot 引用的标签在仓库里真实存在。
+
 ## 变量契约
 
 脚本不读任何 `CNB_*`，也不需要 workflow 把镜像名拼好传进来：默认值从 Actions 内置变量派生，显式传同名变量即可覆盖（fork、本地复跑、试推）。唯一必须由 workflow 显式传的是 `REGISTRY_TOKEN`——`GITHUB_TOKEN` 不会自动进环境变量。

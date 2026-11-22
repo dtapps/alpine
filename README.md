@@ -4,7 +4,7 @@
 
 [![GitHub Alpine 构建](https://github.com/dtapps/alpine/actions/workflows/build-alpine.yml/badge.svg)](https://github.com/dtapps/alpine/actions/workflows/build-alpine.yml) [![GitHub Chromium 构建](https://github.com/dtapps/alpine/actions/workflows/build-chromium.yml/badge.svg)](https://github.com/dtapps/alpine/actions/workflows/build-chromium.yml) [![GitHub 访问次数](https://visitor-badge.laobi.icu/badge?page_id=dtapps.alpine)](https://github.com/dtapps/alpine) [![GHCR Alpine 拉取次数](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fdtapps%2Falpine&query=downloadCount&label=GHCR%20Alpine%20%E6%8B%89%E5%8F%96&logo=docker&logoColor=white&color=2496ed)](https://github.com/dtapps/alpine/pkgs/container/alpine) [![GHCR Chromium 拉取次数](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fdtapps%2Falpine%25252Fchromium&query=downloadCount&label=GHCR%20Chromium%20%E6%8B%89%E5%8F%96&logo=docker&logoColor=white&color=2496ed)](https://github.com/dtapps/alpine/pkgs/container/alpine%2Fchromium) [![GitHub 星标](https://img.shields.io/github/stars/dtapps/alpine?label=%E6%98%9F%E6%A0%87)](https://github.com/dtapps/alpine) [![GitHub 复刻](https://img.shields.io/github/forks/dtapps/alpine?label=%E5%A4%8D%E5%88%BB)](https://github.com/dtapps/alpine) [![GitHub 主要语言](https://img.shields.io/github/languages/top/dtapps/alpine)](https://github.com/dtapps/alpine) [![GitHub 许可证](https://img.shields.io/github/license/dtapps/alpine?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](https://github.com/dtapps/alpine) [![GitHub 存储](https://img.shields.io/github/repo-size/dtapps/alpine?label=%E5%AD%98%E5%82%A8)](https://github.com/dtapps/alpine) [![GitHub 创建于](https://img.shields.io/github/created-at/dtapps/alpine?label=%E5%88%9B%E5%BB%BA%E4%BA%8E)](https://github.com/dtapps/alpine) [![GitHub 提交频率](https://img.shields.io/github/commit-activity/m/dtapps/alpine?label=%E6%8F%90%E4%BA%A4%E9%A2%91%E7%8E%87)](https://github.com/dtapps/alpine) [![GitHub 最近提交](https://img.shields.io/github/last-commit/dtapps/alpine?label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4)](https://github.com/dtapps/alpine) [![GitHub 贡献者](https://img.shields.io/github/contributors/dtapps/alpine?label=%E8%B4%A1%E8%B4%A1%E8%80%85)](https://github.com/dtapps/alpine)
 
-[![GitLab 流水线](https://gitlab.com/dtapps/alpine/badges/main/pipeline.svg)](https://gitlab.com/dtapps/alpine/-/pipelines) [![GitLab 访问次数](https://hits.seeyoufarm.com/api/count/incr/badge.svg?url=https%3A%2F%2Fgitlab.com%2Fdtapps%2Falpine&count_bg=%23FC6D26&title_bg=%23555555&title=GitLab%20%E8%AE%BF%E9%97%AE%E6%AC%A1%E6%95%B0&edge_flat=false)](https://gitlab.com/dtapps/alpine) [![GitLab 星标](https://img.shields.io/gitlab/stars/88585265?label=%E6%98%9F%E6%A0%87)](https://gitlab.com/dtapps/alpine) [![GitLab 复刻](https://img.shields.io/gitlab/forks/88585265?label=%E5%A4%8D%E5%88%BB)](https://gitlab.com/dtapps/alpine) [![GitLab 许可证](https://img.shields.io/gitlab/license/88585265?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](https://gitlab.com/dtapps/alpine) [![GitLab 最近提交](https://img.shields.io/gitlab/last-commit/88585265?label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4)](https://gitlab.com/dtapps/alpine) [![GitLab 贡献者](https://img.shields.io/gitlab/contributors/88585265?label=%E8%B4%A1%E8%B4%A1%E8%80%85)](https://gitlab.com/dtapps/alpine)
+<!-- [![GitLab 流水线](https://gitlab.com/dtapps/alpine/badges/main/pipeline.svg)](https://gitlab.com/dtapps/alpine/-/pipelines) [![GitLab 访问次数](https://hits.seeyoufarm.com/api/count/incr/badge.svg?url=https%3A%2F%2Fgitlab.com%2Fdtapps%2Falpine&count_bg=%23FC6D26&title_bg=%23555555&title=GitLab%20%E8%AE%BF%E9%97%AE%E6%AC%A1%E6%95%B0&edge_flat=false)](https://gitlab.com/dtapps/alpine) [![GitLab 星标](https://img.shields.io/gitlab/stars/88585265?label=%E6%98%9F%E6%A0%87)](https://gitlab.com/dtapps/alpine) [![GitLab 复刻](https://img.shields.io/gitlab/forks/88585265?label=%E5%A4%8D%E5%88%BB)](https://gitlab.com/dtapps/alpine) [![GitLab 许可证](https://img.shields.io/gitlab/license/88585265?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](https://gitlab.com/dtapps/alpine) [![GitLab 最近提交](https://img.shields.io/gitlab/last-commit/88585265?label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4)](https://gitlab.com/dtapps/alpine) [![GitLab 贡献者](https://img.shields.io/gitlab/contributors/88585265?label=%E8%B4%A1%E8%B4%A1%E8%80%85)](https://gitlab.com/dtapps/alpine) -->
 
 本仓库用三套流水线构建两个自建镜像：CNB 推送到制品库（`docker.cnb.cool/dtapp/alpine`），GitHub Actions 推送到 GHCR（`ghcr.io/dtapps/alpine`），[GitLab CI](https://gitlab.com/dtapps/alpine/-/pipelines) 推送到 GitLab Container Registry（`registry.gitlab.com/dtapps/alpine`，脚本里仍由 `$CI_REGISTRY_IMAGE` 派生）。三个平台各维护一份 Dockerfile 与构建脚本（有意复制，不互相引用），标签契约保持一致；改镜像内容或标签规则时三份都要改，见 [docs/github.md](docs/github.md) 与 [docs/gitlab.md](docs/gitlab.md)。
 
@@ -61,8 +61,17 @@ FROM registry.gitlab.com/dtapps/alpine:latest
 │   └── Dockerfile.headless         # 本地派生配方：默认无头参数 + tini（CI 不发布）
 ├── scripts/
 │   ├── build-alpine.sh             # Alpine 基础镜像构建
-│   └── build-chromium.sh           # Chromium 镜像构建（一次多架构构建 + 5 标签）
-├── workflows/                      # build-alpine.yml / build-chromium.yml / 扫描与评审流水线
+│   ├── build-chromium.sh           # Chromium 镜像构建（一次多架构构建 + 5 标签）
+│   └── announce-build.sh           # 构建记录 Issue：刷新版本、版本变化时评论并 @CodeBuddy、周/月总结
+├── workflows/
+│   ├── build-alpine.yml            # Alpine 构建与推送（定时 + 手动按钮）
+│   ├── build-chromium.yml          # Chromium 构建与推送（定时 + 手动按钮）
+│   ├── sca.yml                     # 开源组件漏洞 / License / SBOM 扫描，结果推 IM
+│   ├── code-review.yml             # 代码评审，结果推 IM
+│   ├── cnb-sechook.yml             # 敏感信息扫描，结果推 IM
+│   ├── code-security-config.yml    # 代码安全配置校验
+│   ├── knowledge-base.yml          # 知识库构建（含 Issue 同步）
+│   └── codewiki.yml                # Code Wiki 生成
 ├── annotation.json                 # CI 生成的镜像元数据（.gitignore 已排除）
 ├── annotation-chromium.json        # Chromium 镜像元数据（.gitignore 已排除）
 └── web_trigger.yml                 # 两个镜像各一个手动按钮
@@ -71,7 +80,8 @@ FROM registry.gitlab.com/dtapps/alpine:latest
 ├── scripts/                        # GitHub 侧的构建脚本副本（build-alpine.sh / build-chromium.sh）
 ├── workflows/
 │   ├── build-alpine.yml            # GitHub 平台：构建并推送 ghcr.io/<owner>/<repo>
-│   └── build-chromium.yml          # GitHub 平台：构建并推送 ghcr.io/<owner>/<repo>/chromium
+│   ├── build-chromium.yml          # GitHub 平台：构建并推送 ghcr.io/<owner>/<repo>/chromium
+│   └── sync-labels.yml             # 从 dependabot.yml 自动同步 Issue 标签
 ├── annotation.json                 # CI 生成的镜像元数据（.gitignore 已排除）
 ├── annotation-chromium.json        # Chromium 镜像元数据（.gitignore 已排除）
 └── dependabot.yml                  # GitHub Actions 与 Docker 基础镜像依赖更新
@@ -90,6 +100,11 @@ docs/
 ├── cnb.md                          # CNB 平台层说明（内置变量与地址来源、按钮、元数据）
 ├── github.md                       # GitHub Actions / GHCR 平台说明（副本的同步规则）
 └── gitlab.md                       # GitLab CI / Container Registry 平台说明
+scripts/                            # 跨平台共享脚本（不随三份副本复制）
+├── ci/render-ci-notice.sh          # CNB 扫描/评审结果的 IM 通知正文渲染（企业微信/飞书/钉钉）
+├── format.sh                       # make format 的实现（yamlfmt / markdownfmt / shfmt / dockerfmt）
+├── get-build-time.sh               # 取构建时间
+└── lib.sh                          # 共享 shell 函数库
 ```
 
 ## 镜像源
