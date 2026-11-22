@@ -13,6 +13,8 @@
   # commit（https://cnb.cool/dtapp/envs/-/blob/<40 位 sha>/docker.yml）。
   imports:
     - https://cnb.cool/dtapp/envs/-/blob/main/docker.yml # 引入环境变量/配置
+    # NPC 开关密钥：提供 NPC_ENABLED，供「发布构建评论」stage 的 if 判断是否执行。
+    - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
     # 不要把 .cnb/scripts/build-alpine.sh 放进 imports：imports 会对被引入的文件
     # 做变量处理，脚本里的 ${...} 会被改写成带引号的字面量（CI 上表现为
     # `sed: can't read "${DOCKERFILE:-.cnb/docker/Dockerfile.alpine}"`）。脚本在仓库里，
@@ -32,10 +34,14 @@
         type: ADD
         fromJsonFile: .cnb/annotation.json
     # 构建完成后维护该镜像的固定 Issue：更新正文里的当前版本，版本号 / 软件包
-    # 版本变化时追加评论，并 @CodeBuddy 由 NPC 整理使用者可读的说明。
+    # 版本变化时追加评论并 @CodeBuddy 由 NPC 整理使用者可读的说明。
+    # NPC 没开就没有必要发 Issue：下面的 if 直接让整个 stage 跳过，脚本保持原样。
     # Issue（标题 [镜像] alpine 构建记录）由脚本查找/创建；公告失败只告警，
     # 不影响已经成功的镜像构建。
     - name: 发布构建评论
+      # NPC_ENABLED 来自上面 imports 的 npc.yml；不是 true 就不跑这个 stage。
+      if: |
+        [ "$NPC_ENABLED" = "true" ]
       image: cnbcool/cnb-cli
       allowFailure: true
       script: |

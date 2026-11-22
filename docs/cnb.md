@@ -71,7 +71,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 ## imports 与凭证
 
-两条构建流水线都 `imports` 组织的 `https://cnb.cool/dtapp/envs/-/blob/main/docker.yml`，它提供上面那组 `CNB_*` 变量。这是**可变引用**：上游改了 `main`，下一次构建就跟着变；仓库里因此不存任何凭证，直接用组织密钥仓库注入的 `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`。
+两条构建流水线都 `imports` 组织的 `https://cnb.cool/dtapp/envs/-/blob/main/docker.yml`，它提供上面那组 `CNB_*` 变量；同时还导入 `https://cnb.cool/dtapp/envs/-/blob/main/npc.yml`，它提供 `NPC_ENABLED`，是构建公告的总开关：不是 `true` 时「发布构建评论」stage 的 `if` 直接跳过，脚本本身不用改（见[构建记录 Issue](#构建记录-issue)）。两者都是**可变引用**：上游改了 `main`，下一次构建就跟着变；仓库里因此不存任何凭证，直接用组织密钥仓库注入的 `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`。
 
 不要把 `.cnb/scripts/*.sh` 放进 `imports`：imports 会做变量处理，脚本里的 `${...}` 会被改写成字面量。脚本在仓库里，由流水线的 `source` 直接执行。
 
@@ -83,13 +83,14 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 ## 构建记录 Issue
 
-每个镜像一条常驻 Issue（标题固定为 `[镜像] alpine 构建记录` / `[镜像] chromium 构建记录`），由构建流水线最后一个 stage 调用 `.cnb/scripts/announce-build.sh <alpine|chromium>` 维护：
+每个镜像一条常驻 Issue（标题固定为 `[镜像] alpine 构建记录` / `[镜像] chromium 构建记录`），由构建流水线最后一个 stage 调用 `.cnb/scripts/announce-build.sh <alpine|chromium>` 维护；该 stage 带 `if` 条件，NPC 没开时整个 stage 不跑：
 
 - 每次成功构建更新正文里的「当前版本」：镜像、版本号、软件包清单、摘要、体积与最近构建时间（按 Asia/Shanghai 展示）；
 - 版本号或软件包版本有变化时追加一条评论，评论开头 @CodeBuddy，让仓库里导入的 NPC 根据变更清单与 annotation 整理一份面向使用者的说明并作为评论发回；没有变化就不发，避免每天刷「无变化」；
 - 周一额外发一条周总结，每月 1 号额外发一条月总结（两者重合时合并成一条），总结「上一个星期 / 上一个月」的版本变化；基线是上一次同类总结评论顶部的 `<!-- build-summary-state:... -->` 标记，首次总结只记录当前版本建立基线，当天已发过则跳过，重跑幂等；
 - 总结与常规评论互不影响：版本没变的日子，周一 / 1 号照样发总结；
 - 上一次状态记在评论开头的 `<!-- build-announce-state:... -->` 标记里，重跑不会重复评论，也不需要额外的状态文件；
+- `NPC_ENABLED` 由流水线 `imports` 的 `npc.yml` 注入，「发布构建评论」stage 的 `if` 判断它是否为 `true`；不是就不跑这个 stage——不建 Issue、不刷正文、不发任何评论，自然也不会触发 NPC。要停掉公告改密钥即可，不用动脚本；
 - 正文与评论里的构建时间按 Asia/Shanghai 展示，与 cron 的时区一致；annotation 里的 `built_at` 仍是 UTC，便于跨平台对照（GitHub 侧没有公告脚本，元数据保持 UTC）；
 - 首次运行会自动创建 Issue 与 `构建记录` 标签（标签已存在时忽略创建报错）；
 - stage 用 `cnbcool/cnb-cli` 镜像的 `cnb` 命令，依赖 CNB 注入的 `CNB_TOKEN` / `CNB_REPO_SLUG`；设了 `allowFailure: true`，公告失败不会把已经成功的镜像构建标红。
@@ -100,11 +101,11 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑完后，会把结果正文推到企业微信 / 飞书 / 钉钉三个群机器人。正文由仓库里的 `scripts/ci/render-ci-notice.sh` 统一生成（早先内嵌在各 workflow 的 YAML heredoc 里，收口成一份 POSIX sh 实现）：
 
-| 子命令                    | 数据来源                                                                   |
-|---------------------------|----------------------------------------------------------------------------|
-| `sechook [输出.md]`       | `cnbcool/cnb-sechook` 写出的 `sec_overview.md`（完整扫描报告）             |
-| `review [输出.md]`        | `cnbcool/code-review` 写出的 `code_review.json`（status + issues）         |
-| `sca full|diff [输出.md]` | 通过 CNB OpenAPI 读 Commit Annotation 的 `sca.<capability>.<mode>.<field>` |
+| 子命令                            | 数据来源                                                                   |
+|-----------------------------------|----------------------------------------------------------------------------|
+| `sechook [输出.md]`               | `cnbcool/cnb-sechook` 写出的 `sec_overview.md`（完整扫描报告）             |
+| `review [输出.md]`                | `cnbcool/code-review` 写出的 `code_review.json`（status + issues）         |
+| `sca full` / `sca diff [输出.md]` | 通过 CNB OpenAPI 读 Commit Annotation 的 `sca.<capability>.<mode>.<field>` |
 
 正文分两份、按机器人能力切换链接写法：
 
@@ -157,6 +158,7 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 | Chromium 报「找不到基座」          | 基座标签不存在，或 `version` 指向尚未构建的版本                                        | 先跑 Alpine 流水线，确认 `<repo>:<alpine 版本>` 存在 |
 | 徽章显示 `unknown`                 | 元数据解析失败（体积记 `-1`）或 digest 未取到                                          | 日志里的「体积解析失败」行                           |
 | 构建记录 Issue 没有新评论          | 常规评论要版本 / 软件包有变化；周/月总结只在周一 / 1 号发；或 `cnb` 命令无 Issue 权限  | 最后一个 stage 日志、`.cnb/settings.yml` 的 npc 导入 |
+| 构建 Issue 完全没动静              | `npc.yml` 未导入或 `NPC_ENABLED` 不是 `true`，stage 的 `if` 把它跳过了                 | `build-*.yml` 的 `if`、`npc.yml` 导入                |
 | IM 通知没发出来                    | webhook / secret 未注入（`WECOM_` / `FEISHU_` / `DINGTALK_` 变量为空），或渲染脚本报错 | `endStages` 里渲染 step 与对应机器人 step 的日志     |
 | 定时任务不生效                     | 定时任务只在 `main` 顶层键下声明，或仓库 60 天无活动被平台停用                         | `.cnb/workflows/build-*.yml`、平台设置               |
 
