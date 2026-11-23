@@ -62,7 +62,7 @@ FROM registry.gitlab.com/dtapps/alpine:latest
 ├── scripts/
 │   ├── build-alpine.sh             # Alpine 基础镜像构建
 │   ├── build-chromium.sh           # Chromium 镜像构建（一次多架构构建 + 5 标签）
-│   └── announce-build.sh           # 构建记录 Issue：刷新版本、版本变化时评论并 @CodeBuddy、周/月总结
+│   └── announce-build.sh           # 构建记录 Issue：刷新版本、版本变化时评论并 @构建播报员、周/月总结
 ├── workflows/
 │   ├── build-alpine.yml            # Alpine 构建与推送（定时 + 手动按钮）
 │   ├── build-chromium.yml          # Chromium 构建与推送（定时 + 手动按钮）

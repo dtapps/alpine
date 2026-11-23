@@ -3,7 +3,6 @@
 # 里，用单文件 YAML 锚点让两者复用同一份 job 定义。CNB 的锚点不支持跨文件，所以不要
 # 把 &anchor 定义搬到这里；加新镜像时只需新建 workflow 文件并在这里加一行 include。
 include:
-  - path: ".cnb/pai.yml"
   - .cnb/workflows/build-alpine.yml
   - .cnb/workflows/build-chromium.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/cnb-sechook.yml

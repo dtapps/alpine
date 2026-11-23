@@ -207,7 +207,7 @@ services:
 | 插件镜像                           | 出现位置                   | 职责与关键参数                                                                                                 |
 |------------------------------------|----------------------------|----------------------------------------------------------------------------------------------------------------|
 | `cnbcool/annotations:latest`       | `build-chromium.yml`       | `type: ADD` + `fromJsonFile: .cnb/annotation-chromium.json`，写 commit 元数据（键带 `chromium_` 前缀）         |
-| `cnbcool/cnb-cli`                  | `build-chromium.yml`       | `sh .cnb/scripts/announce-build.sh chromium`：刷新构建记录 Issue，变化时评论 @CodeBuddy                        |
+| `cnbcool/cnb-cli`                  | `build-chromium.yml`       | `sh .cnb/scripts/announce-build.sh chromium`：刷新构建记录 Issue，变化时评论 @构建播报员                       |
 | `cnbcool/codewiki:latest`          | `codewiki.yml`             | 生成 Code Wiki，`git_doc_dir` 指定落盘目录，`timeout: 3h`                                                      |
 | `cnbcool/knowledge-base`           | `knowledge-base.yml`       | `include: '**/**.md'`、`issueSyncEnabled: true`、`ignoreProcessFailures: true`                                 |
 | `cnbcool/sca-vulnerability:latest` | `sca.yml`                  | 组件漏洞扫描，`scanMode: full/diff`、`publish: true`；`failOnSeverity: high` 只在 `pull_request.target` 上启用 |

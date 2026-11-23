@@ -4,17 +4,17 @@
 
 ## 目录与职责
 
-| 路径                             | 职责                                                                            |
-|----------------------------------|---------------------------------------------------------------------------------|
-| `.cnb.yml`                       | `include` 列表                                                                  |
-| `.cnb/workflows/`                | 一个事件一组职责：构建、扫描、评审、文档生成、知识库                            |
-| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / headless）                             |
-| `.cnb/scripts/`                  | CNB 侧的构建脚本（解析版本、派生标签、冒烟、写元数据）与构建公告脚本            |
-| `.cnb/scripts/announce-build.sh` | 构建记录 Issue：刷新正文、版本变化时评论并 @CodeBuddy，周一 / 1 号另发周/月总结 |
-| `.cnb/web_trigger.yml`           | 手动按钮、权限、输入项                                                          |
-| `.cnb/annotation.json`           | Alpine 基础镜像的元数据（`.gitignore` 已排除），由 annotation 插件读取          |
-| `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                     |
-| `.cnb/security/`                 | 代码扫描配置                                                                    |
+| 路径                             | 职责                                                                             |
+|----------------------------------|----------------------------------------------------------------------------------|
+| `.cnb.yml`                       | `include` 列表                                                                   |
+| `.cnb/workflows/`                | 一个事件一组职责：构建、扫描、评审、文档生成、知识库                             |
+| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / headless）                              |
+| `.cnb/scripts/`                  | CNB 侧的构建脚本（解析版本、派生标签、冒烟、写元数据）与构建公告脚本             |
+| `.cnb/scripts/announce-build.sh` | 构建记录 Issue：刷新正文、版本变化时评论并 @构建播报员，周一 / 1 号另发周/月总结 |
+| `.cnb/web_trigger.yml`           | 手动按钮、权限、输入项                                                           |
+| `.cnb/annotation.json`           | Alpine 基础镜像的元数据（`.gitignore` 已排除），由 annotation 插件读取           |
+| `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                      |
+| `.cnb/security/`                 | 代码扫描配置                                                                     |
 
 GitHub 与 GitLab 侧各有一份对应的副本（`.github/`、`.gitlab/`），三边不互相引用，见文末「三份副本的同步」。
 
@@ -55,7 +55,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 定时任务只在 `main` 顶层键下声明，所以只对默认分支生效；时间按 `Asia/Shanghai` 解释（cron 表达式里直接写北京时间）。定时任务与手动按钮写在同一份 `build-*.yml` 里，用单文件 YAML 锚点复用同一份 job 定义（CNB 的锚点不能跨 `include` 文件）。
 
-两条构建流水线的最后一个 stage 都调用 `.cnb/scripts/announce-build.sh`：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @CodeBuddy，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
+两条构建流水线的最后一个 stage 都调用 `.cnb/scripts/announce-build.sh`：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @构建播报员，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
 
 ## 按钮、权限与输入
 
@@ -86,7 +86,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 每个镜像一条常驻 Issue（标题固定为 `[镜像] alpine 构建记录` / `[镜像] chromium 构建记录`），由构建流水线最后一个 stage 调用 `.cnb/scripts/announce-build.sh <alpine|chromium>` 维护；该 stage 带 `if` 条件，NPC 没开时整个 stage 不跑：
 
 - 每次成功构建更新正文里的「当前版本」：镜像、版本号、软件包清单、摘要、体积与最近构建时间（按 Asia/Shanghai 展示）；
-- 版本号或软件包版本有变化时追加一条评论，评论开头 @CodeBuddy，让仓库里导入的 NPC 根据变更清单与 annotation 整理一份面向使用者的说明并作为评论发回；没有变化就不发，避免每天刷「无变化」；
+- 版本号或软件包版本有变化时追加一条评论，评论开头 @构建播报员（本仓库 `.cnb/settings.yml` 的 `npc.roles` 自定义角色，触发格式 `@dtapp/alpine(构建播报员)`），让它根据变更清单与 annotation 整理一份面向使用者的说明并作为评论发回；没有变化就不发，避免每天刷「无变化」；
 - 周一额外发一条周总结，每月 1 号额外发一条月总结（两者重合时合并成一条），总结「上一个星期 / 上一个月」的版本变化；基线是上一次同类总结评论顶部的 `<!-- build-summary-state:... -->` 标记，首次总结只记录当前版本建立基线，当天已发过则跳过，重跑幂等；
 - 总结与常规评论互不影响：版本没变的日子，周一 / 1 号照样发总结；
 - 上一次状态记在评论开头的 `<!-- build-announce-state:... -->` 标记里，重跑不会重复评论，也不需要额外的状态文件；
