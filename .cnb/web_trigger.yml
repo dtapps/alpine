@@ -1,7 +1,7 @@
 branch:
   - buttons:
       - name: 打包 Alpine 镜像（多架构 amd64 + arm64）
-        description: 构建并推送 Alpine 基础镜像（amd64 / arm64 多架构）到制品库
+        description: 构建并推送 Alpine 基础镜像（版本：${version}，amd64 / arm64 多架构）到制品库
         event: web_trigger_build_alpine # 触发的 CI 事件名
         permissions:
           roles:
@@ -16,7 +16,7 @@ branch:
             type: input
             default: ''
       - name: 打包 Chromium 镜像（多架构 amd64 + arm64）
-        description: 构建并推送 Chromium 镜像（amd64 / arm64 多架构）到制品库
+        description: 构建并推送 Chromium 镜像（Alpine 版本：${version}，amd64 / arm64 多架构）到制品库
         event: web_trigger_build_chromium # 触发的 CI 事件名
         permissions:
           roles:
