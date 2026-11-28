@@ -219,8 +219,40 @@ set +u
 HOMEDIR="$HOME"
 set -u
 [ -n "$HOMEDIR" ] || HOMEDIR=/root
-cleanup() { rm -f "$HOMEDIR/.docker/config.json"; }
+
+# ---------- 心跳 ----------
+# 长时间无输出的 job 会被 CI 判为卡死并取消。后台进程定期往 stderr 打一行，
+# 让 docker buildx build / docker pull / registry 轮询这些静默步骤期间也有输出。
+# 走 stderr：stdout 上的 ##[set-output] 与命令替换不能被心跳行污染。
+# HEARTBEAT_INTERVAL 可覆盖秒数；设 0 表示关闭。
+HEARTBEAT_INTERVAL="${HEARTBEAT_INTERVAL:-60}"
+case "${HEARTBEAT_INTERVAL}" in
+  '' | *[!0-9]*) die "HEARTBEAT_INTERVAL 必须是非负整数秒，收到：${HEARTBEAT_INTERVAL}" ;;
+esac
+HEARTBEAT_PID=""
+heartbeat_loop() {
+  while :; do
+    sleep "${HEARTBEAT_INTERVAL}"
+    printf '[heartbeat] %s 构建仍在进行...\n' "$(date -u '+%H:%M:%SZ')" >&2
+  done
+}
+heartbeat_start() {
+  [ "${HEARTBEAT_INTERVAL}" -gt 0 ] || return 0
+  heartbeat_loop &
+  HEARTBEAT_PID=$!
+}
+heartbeat_stop() {
+  [ -n "${HEARTBEAT_PID}" ] || return 0
+  kill "${HEARTBEAT_PID}" 2>/dev/null || :
+  HEARTBEAT_PID=""
+}
+
+cleanup() {
+  heartbeat_stop
+  rm -f "$HOMEDIR/.docker/config.json"
+}
 trap cleanup EXIT
+heartbeat_start
 
 version=$(printf '%s' "${version}" | tr -d '[:space:]')
 version=$(printf '%s' "${version}" | sed 's/[^[:print:]]//g')
