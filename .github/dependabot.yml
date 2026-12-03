@@ -1,11 +1,22 @@
 version: 2
 
+# 私有 registry 凭据（CNB 制品库需要认证后才能列出镜像标签）
+registries:
+  cnb-docker:
+    type: 'docker-registry'
+    url: 'https://docker.cnb.cool'
+    username: 'cnb'
+    password: ${{secrets.CNB_DOCKER_TOKEN}}
+
 updates:
   # GitHub Actions 依赖（扫描 .github/workflows 下的第三方 action 版本）
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'github-actions'
@@ -15,6 +26,9 @@ updates:
     directory: '/.github/docker'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'docker'
@@ -22,8 +36,13 @@ updates:
   # CNB 依赖（扫描 .cnb/docker 下的 FROM / ARG 镜像标签）
   - package-ecosystem: 'docker'
     directory: '/.cnb/docker'
+    registries:
+      - 'cnb-docker'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'docker'
