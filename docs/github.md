@@ -1,10 +1,10 @@
 # GitHub Actions 与 GHCR
 
-> 三个平台各自维护一份 Dockerfile 与构建脚本（有意复制，不互相引用）：CNB 推 `docker.cnb.cool`，GitHub Actions 推 `ghcr.io`，GitLab CI 推 `$CI_REGISTRY_IMAGE`。本篇讲 GitHub 侧的目录、触发方式、镜像地址、变量契约与已知差异；另两个平台的平台层说明见 [CNB 流水线](cnb.md) 与 [GitLab CI 与 Container Registry](gitlab.md)，镜像自己的流水线细节见各镜像的 [ci-pipeline](alpine/ci-pipeline.md)。
+> 两个平台各自维护一份 Dockerfile 与构建脚本（有意复制，不互相引用）：CNB 推 `docker.cnb.cool`，GitHub Actions 推 `ghcr.io`。本篇讲 GitHub 侧的目录、触发方式、镜像地址、变量契约与已知差异；另一个平台的平台层说明见 [CNB 流水线](cnb.md)，镜像自己的流水线细节见各镜像的 [ci-pipeline](alpine/ci-pipeline.md)。
 
-## 设计前提：三份副本，各自演进
+## 设计前提：两份副本，各自演进
 
-GitHub 侧不 `source` CNB 的脚本，也不与 CNB 共用 Dockerfile。三个平台各有一份完整实现（下表只列 CNB / GitHub 两列，GitLab 侧的对应路径见 [gitlab.md](gitlab.md)）：
+GitHub 侧不 `source` CNB 的脚本，也不与 CNB 共用 Dockerfile。两个平台各有一份完整实现：
 
 | 职责       | CNB 侧                                                   | GitHub 侧                                                   |
 |------------|----------------------------------------------------------|-------------------------------------------------------------|
@@ -16,7 +16,7 @@ GitHub 侧不 `source` CNB 的脚本，也不与 CNB 共用 Dockerfile。三个�
 
 复制而不是共用的原因：两侧的标签规则、冒烟断言是同构的，但**平台胶水不同**——CNB 读 `CNB_*` 变量、用 `##[set-output]`、写 commit annotation、注释里还有「imports 改写」这类历史约束；GitHub 读 Actions 上下文、写 Step Summary/artifact、凭证与触发方式也不同。共用意味着任何一侧改平台细节都要考虑另一侧，也会把 CNB 的历史包袱带进 GitHub（反过来同样）。
 
-代价只有一条，且是硬性规则：**改镜像内容、标签规则、冒烟断言时，三份都要改**（见 [CONTRIBUTING](../CONTRIBUTING.md) 硬性规则）。改平台胶水（触发器、缓存、元数据落地）则只改自己那一份。
+代价只有一条，且是硬性规则：**改镜像内容、标签规则、冒烟断言时，两份都要改**（见 [CONTRIBUTING](../CONTRIBUTING.md) 硬性规则）。改平台胶水（触发器、缓存、元数据落地）则只改自己那一份。
 
 ## 镜像地址
 
@@ -52,7 +52,7 @@ GitHub 侧 Chromium 的基座就是这里产出的 `ghcr.io/<owner>/<repo>`：`b
 
 | 事件                | build-alpine.yml                          | build-chromium.yml                        | 行为                                                                                                                  |
 |---------------------|-------------------------------------------|-------------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `schedule`          | 每天 `16:05 UTC`（= 00:05 Asia/Shanghai） | 每天 `17:05 UTC`（= 01:05 Asia/Shanghai） | 跟随上游重建；Chromium 排在基座之后 1 小时（16:05 → 17:05 UTC）。**与 CNB 的 00:05 / 01:05 同一时刻**，三平台定时对齐 |
+| `schedule`          | 每天 `16:05 UTC`（= 00:05 Asia/Shanghai） | 每天 `17:05 UTC`（= 01:05 Asia/Shanghai） | 跟随上游重建；Chromium 排在基座之后 1 小时（16:05 → 17:05 UTC）。**与 CNB 的 00:05 / 01:05 同一时刻**，两平台定时对齐 |
 | `workflow_dispatch` | 输入 `version`                            | 输入 `version`、`expected_chromium_major` | 手动构建，输入语义与 CNB 按钮完全一致；Chromium 的 `version` 选的是 GHCR 上已有的基座标签                             |
 
 两个 workflow 用同一个 `concurrency.group`（`image-build-${{ github.ref }}`）：同一 ref 下 alpine 与 chromium、定时与手动全部进一条队列串行执行，避免并发改同一批 `latest` / `<minor>` 标签。group 带 `github.ref`，不同分支/标签各自成队、互不等待——从非默认分支手动触发时不会排在默认分支的定时任务后面。
@@ -67,9 +67,9 @@ GitHub 侧 Chromium 的基座就是这里产出的 `ghcr.io/<owner>/<repo>`：`b
 
 GitHub 的 `cron` 是 UTC，不会跟随仓库时区，所以要把 CNB 的北京时间换算成 UTC：`00:05` 写成 `5 16 * * *`（前一天 16:05 UTC），`01:05` 写成 `5 17 * * *`。别直接抄 CNB 的 `5 0 * * *` / `5 1 * * *`——那会在北京时间 08:05 / 09:05 跑。
 
-两个时间差 1 小时是给基座留的缓冲：Chromium 的基座就是 16:05 那次 `build-alpine` 产出的 `latest`，间隔太小会在基座还没推完 manifest 时就去解析、直接报「找不到基座」，或者拿到上一批的旧 digest。三个平台定时对齐到 CNB 的北京时间 00:05 / 01:05。**只改一个时间时务必保持基座早于 Chromium**。
+两个时间差 1 小时是给基座留的缓冲：Chromium 的基座就是 16:05 那次 `build-alpine` 产出的 `latest`，间隔太小会在基座还没推完 manifest 时就去解析、直接报「找不到基座」，或者拿到上一批的旧 digest。两个平台定时对齐到 CNB 的北京时间 00:05 / 01:05。**只改一个时间时务必保持基座早于 Chromium**。
 
-另外三个平台限制：
+另外还有三个 GitHub 侧限制：
 
 - 定时 workflow 只会在**默认分支**上生效，且只跑该分支最新一次提交里的定义；
 - fork 仓库里的定时任务默认不启用，需要在 fork 的 Actions 页手动启用（或用 `workflow_dispatch` 手动跑）；
@@ -147,7 +147,7 @@ gh run download <run-id> -n alpine-annotation
 |--------------------------------|---------------------------------------------------------------------------------|-------------------------------------------------------|
 | `denied: permission_denied`    | 缺少 `packages: write`，或包已被别的仓库占用                                    | workflow 的 `permissions`、包设置                     |
 | arm64 阶段 `exec format error` | 少了 QEMU 步骤，或 `platforms: arm64` 没写                                      | `setup-qemu-action` 那一步                            |
-| `no space left on device`      | chromium 两平台的层缓存与构建上下文吃满 14 GiB                                  | 「释放磁盘空间」步骤与 `df -h`                        |
+| `no space left on device`      | chromium 的层缓存与构建上下文吃满 14 GiB                                        | 「释放磁盘空间」步骤与 `df -h`                        |
 | 定时任务不跑                   | cron 不是 UTC、不是默认分支、或仓库 60 天无提交被停用                           | workflow 的 `on.schedule`                             |
 | `latest` 没前进                | 冒烟失败（时区、源行数、命令缺失、OCI 标签），脚本在提升前 `exit 1`             | 构建步骤日志的「冒烟测试失败」                        |
 | `找不到基座 ghcr.io/…`         | Chromium 构建早于基座、`version` 指向未构建的标签，或此时基座 manifest 还没推完 | 先跑 `build-alpine.yml`，确认 GHCR 上有该标签，再重试 |
@@ -157,16 +157,15 @@ gh run download <run-id> -n alpine-annotation
 
 ## 维护约定
 
-- **三份副本要同步**：改镜像内容（`.github/docker/`）或标签/冒烟/元数据（`.github/scripts/`）时，必须同时改 `.cnb/` 与 `.gitlab/` 里的对应实现。PR 里少改一侧，等于让三个 registry 推不同内容的同名标签。
+- **两份副本要同步**：改镜像内容（`.github/docker/`）或标签/冒烟/元数据（`.github/scripts/`）时，必须同时改 `.cnb/` 里的对应实现。PR 里少改一侧，等于让两个 registry 推不同内容的同名标签。
 - **平台胶水各自维护**：触发器、时区、缓存后端、元数据落地、action 版本只改自己那一份，不要为了「统一」把 GitHub 侧的逻辑塞进 CNB 的 imports 体系，反之亦然。
 - workflow 里用到的 action（`actions/checkout`、`docker/setup-*` 等）版本由 [dependabot](../.github/dependabot.yml) 的 `github-actions` 生态扫描，升级后至少手动跑一次两条流水线。
-- Dockerfile 里的基础镜像标签由 dependabot 的 `docker` 生态扫描，按 `.github/docker`、`.cnb/docker`、`.gitlab/docker` 三个目录各配一条，改动 Dockerfile 目录时记得同步 dependabot 条目。
+- Dockerfile 里的基础镜像标签由 dependabot 的 `docker` 生态扫描，按 `.github/docker`、`.cnb/docker` 两个目录各配一条，改动 Dockerfile 目录时记得同步 dependabot 条目。
 - 不要在 GitHub workflow 里改用 `docker/build-push-action` 的三行式构建：标签派生、冒烟、提升顺序都在 `.github/scripts/` 里，换成 action 等于把同一份契约再实现一遍。
 
 ## 相关文档
 
 - [CNB 流水线（平台层）](cnb.md)
-- [GitLab CI 与 Container Registry（平台层）](gitlab.md)
 - [Alpine 镜像与标签](alpine/images-and-tags.md)
 - [Chromium 镜像与标签](chromium/images-and-tags.md)
 - [Alpine CI 流水线（CNB）](alpine/ci-pipeline.md)

@@ -35,7 +35,7 @@ stages 第二步：image: cnbcool/annotations:latest
 
 `type: ADD` 表示新增或覆盖 key，`fromJsonFile` 指向脚本写出的扁平 JSON。插件对输入有限制：key 只允许 `0-9a-zA-Z_-`，value 不允许含换行，所以脚本只输出一层、单行的值。
 
-文件名与 Alpine 基础镜像的 `.cnb/annotation.json` 分开（`annotation-chromium.json`），与 GitHub / GitLab 侧一致：两个镜像各写各的文件，互不覆盖。
+文件名与 Alpine 基础镜像的 `.cnb/annotation.json` 分开（`annotation-chromium.json`），与 GitHub 侧一致：两个镜像各写各的文件，互不覆盖。
 
 这段 stages 在手动按钮触发的事件 `web_trigger_build_chromium` 与定时事件 `'crontab: 5 1 * * *'` 上共用同一份 job 定义（同一文件里的 YAML 锚点），改一处即可覆盖两个入口。
 

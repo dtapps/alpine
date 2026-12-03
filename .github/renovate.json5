@@ -1,20 +1,19 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // 定位：Dependabot 为主，Renovate 为备用。
-  // .github/dependabot.yml 每天扫描 GitHub Actions 与三侧 Dockerfile 并直接提 PR；
+  // .github/dependabot.yml 每天扫描 GitHub Actions 与两侧 Dockerfile 并直接提 PR；
   // .github/workflows/renovate.yml 每天定时跑一次 Renovate，只刷新 Dependency Dashboard。
   // dependencyDashboardApproval=true 保证定时运行不自动建 PR；Dependabot 失效时
   // 人工在 Dashboard 勾选需要的更新再创建 PR，两套机器人不会重复提 PR。
   extends: ["config:recommended"],
   // 本仓库只构建镜像，没有业务代码和包管理器依赖：依赖面只有 workflow 里的
-  // 第三方 action 与三份 Dockerfile 的基础镜像，与 dependabot.yml 的生态一一对应。
+  // 第三方 action 与两份 Dockerfile 的基础镜像，与 dependabot.yml 的生态一一对应。
   enabledManagers: ["github-actions", "dockerfile"],
-  // 三个平台的 Dockerfile 有意各留一份、互不引用，只扫这三处。
+  // 两个平台的 Dockerfile 有意各留一份、互不引用，只扫这两处。
   dockerfile: {
     fileMatch: [
       "^\\.github/docker/Dockerfile\\.",
       "^\\.cnb/docker/Dockerfile\\.",
-      "^\\.gitlab/docker/Dockerfile\\.",
     ],
   },
   // 频率由 renovate.yml 的 cron 控制（每天 00:00 UTC）；这里不额外限制时段。
@@ -69,8 +68,6 @@
         "ghcr.io/dtapps/alpine/chromium",
         "docker.cnb.cool/dtapp/alpine",
         "docker.cnb.cool/dtapp/alpine/chromium",
-        "registry.gitlab.com/dtapps/alpine",
-        "registry.gitlab.com/dtapps/alpine/chromium",
       ],
       enabled: false,
     },

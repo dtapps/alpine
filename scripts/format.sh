@@ -72,9 +72,7 @@ YAMLFMT_ARGS=()
 YAML_TARGETS=(
   ".cnb"
   ".github"
-  ".gitlab"
   ".cnb.yml"
-  ".gitlab-ci.yml"
 )
 YAML_EXCLUDES=()
 
@@ -127,7 +125,6 @@ SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_TARGETS=(
   ".cnb/scripts/"
   ".github/scripts/"
-  ".gitlab/scripts/"
   "scripts/"
 )
 SHELL_GLOB="*.sh"
@@ -137,7 +134,6 @@ SHELL_EXCLUDES=()
 DOCKER_DIRS=(
   ".cnb"
   ".github"
-  ".gitlab"
 )
 DOCKER_GLOB="Dockerfile*"
 DOCKERFMT_ARGS=(-w)

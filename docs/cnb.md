@@ -1,6 +1,6 @@
 # CNB 流水线（平台层）
 
-> 和 [GitHub Actions 与 GHCR](github.md) 对称的一篇：讲 CNB 侧怎么触发、镜像地址从哪来、元数据怎么落地、与 GitHub 侧差在哪。镜像自己的流水线细节（每个事件做什么、插件参数、冒烟断言）仍在 [Alpine CI 流水线](alpine/ci-pipeline.md) 与 [Chromium CI 流水线](chromium/ci-pipeline.md)。第三份实现（GitLab CI）见 [GitLab CI 与 Container Registry](gitlab.md)。
+> 和 [GitHub Actions 与 GHCR](github.md) 对称的一篇：讲 CNB 侧怎么触发、镜像地址从哪来、元数据怎么落地、与 GitHub 侧差在哪。镜像自己的流水线细节（每个事件做什么、插件参数、冒烟断言）仍在 [Alpine CI 流水线](alpine/ci-pipeline.md) 与 [Chromium CI 流水线](chromium/ci-pipeline.md)。
 
 ## 目录与职责
 
@@ -16,7 +16,7 @@
 | `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                      |
 | `.cnb/security/`                 | 代码扫描配置                                                                     |
 
-GitHub 与 GitLab 侧各有一份对应的副本（`.github/`、`.gitlab/`），三边不互相引用，见文末「三份副本的同步」。
+GitHub 侧有一份对应的副本（`.github/`），两边不互相引用，见文末「两份副本的同步」。
 
 ## 镜像地址不是写死的
 
@@ -77,7 +77,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 ## 元数据与徽章
 
-构建脚本把本次产物的 digest、版本、体积写到元数据文件，`cnbcool/annotations` 插件以 `type: ADD` + `fromJsonFile` 写进 commit annotation，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读取。Alpine 写 `.cnb/annotation.json`、Chromium 写 `.cnb/annotation-chromium.json`（文件名与 GitHub / GitLab 侧一致，两个镜像各写各的，互不覆盖）。键分两组：Alpine 用 `image_*`，Chromium 用 `chromium_*` 前缀，避免同一个 commit 上互相覆盖。
+构建脚本把本次产物的 digest、版本、体积写到元数据文件，`cnbcool/annotations` 插件以 `type: ADD` + `fromJsonFile` 写进 commit annotation，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读取。Alpine 写 `.cnb/annotation.json`、Chromium 写 `.cnb/annotation-chromium.json`（文件名与 GitHub 侧一致，两个镜像各写各的，互不覆盖）。键分两组：Alpine 用 `image_*`，Chromium 用 `chromium_*` 前缀，避免同一个 commit 上互相覆盖。
 
 软件包版本明细也在元数据里：Alpine 的 `apk_versions` 记录全部已装包，Chromium 的 `chromium_apk_versions` 只记录关键包（浏览器本体、显式安装项与安全敏感的传递依赖）。两者都是单行、空格分隔的 `name=version`，构建公告拿它做版本 diff；Chromium 的依赖闭包有 180+ 个包，全量记录会把评论淹没。
 
@@ -143,9 +143,9 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 
 标签契约两边一致（`<alpine 版本>` / `<major.minor>` / `latest` + `-linux-{arch}` 派生），但各自构建、digest 不通用。
 
-## 三份副本的同步
+## 两份副本的同步
 
-`.cnb/`、`.github/`、`.gitlab/` 是**有意复制**的三份实现：平台胶水（变量来源、缓存、元数据落地、触发器）各自维护；镜像内容、标签规则、冒烟断言**必须三边一起改**（见 [CONTRIBUTING](../CONTRIBUTING.md) 硬性规则）。少改一侧会让三个 registry 推出不同内容的同名标签，GitLab 侧的目录与触发方式见 [gitlab.md](gitlab.md)。
+`.cnb/`、`.github/` 是**有意复制**的两份实现：平台胶水（变量来源、缓存、元数据落地、触发器）各自维护；镜像内容、标签规则、冒烟断言**必须两边一起改**（见 [CONTRIBUTING](../CONTRIBUTING.md) 硬性规则）。少改一侧会让两个 registry 推出不同内容的同名标签。
 
 ## 排错入口
 
