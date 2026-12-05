@@ -1,0 +1,232 @@
+# ===================================================================
+# alpine-run：GitHub 侧「在自建镜像里执行命令」的 composite action
+#
+#   本文件在仓库根目录，第三方仓库直接引用：
+#     uses: dtapps/alpine@<ref>        # 版本 tag / 分支
+#   本仓库自测用相对路径（先 actions/checkout）：
+#     uses: ./
+#
+#   两个镜像，由 image 输入选择（镜像由本仓库 CI 产出并推送）：
+#     alpine    → 根镜像：Alpine 基础镜像（apk / curl / drill / git / jq / nc / wget）
+#     chromium  → 子路径 /chromium：Alpine + Chromium 无头浏览器
+#
+#   分层契约（不要破坏）：
+#     · 镜像负责「环境」：apk 包、时区、Chromium 与字体（见 .github/docker/）
+#     · 本 action 只负责「编排」：选镜像、挂工作区、拼 docker run、传环境、传产物
+#       不安装依赖、不改软件源、也不构建镜像（镜像是本仓库流水线的产物）
+#
+#   边界（调用方职责）：
+#     · 只有 Linux runner 能跑 linux 容器（macOS 没有 Docker）
+#     · 公开镜像不需要登录；私有 registry 请先 docker login 并给 job 加 permissions
+#     · 无头 Chromium 的运行参数刻意不内置（镜像同样不内置）：用 env 传
+#       CHROMIUM_USER_FLAGS，例如 "--headless --no-sandbox --disable-dev-shm-usage"；
+#       root 下不加 --no-sandbox 会直接报错
+#     · image-tag 用 tag 或 digest：latest / <major.minor> 会随标签提升漂移，
+#       要严格复现就传 digest
+#     · bin-dir 非空才上传 artifact；该目录没有文件时按 if-no-files-found 报错
+# ===================================================================
+
+# https://github.com/actions/upload-artifact
+
+name: 'alpine-run'
+description: '在 dtapps/alpine 发布的 Alpine 基础镜像或 Chromium 无头浏览器镜像里执行命令，挂载工作区，可选把产物上传为 artifact'
+author: 'dtapps'
+
+# Marketplace 列表展示用的图标与颜色（Feather 图标名 + 官方枚举色）
+branding:
+  icon: 'terminal'
+  color: 'blue'
+
+inputs:
+  image:
+    description: '镜像选择：alpine（Alpine 基础镜像，根路径）| chromium（无头浏览器，子路径 /chromium）'
+    required: false
+    default: 'alpine'
+  image-tag:
+    description: '镜像标签（如 3.25.1、3.25、latest；也接受 digest）'
+    required: false
+    default: 'latest'
+  image-registry:
+    description: '镜像仓库根命名空间；image 为 chromium 时拼 /chromium'
+    required: false
+    default: 'ghcr.io/dtapps/alpine'
+  working-directory:
+    description: '容器内工作目录，相对仓库根（映射到 /workspace 下）'
+    required: false
+    default: '.'
+  command:
+    description: '在容器内执行的命令（由 container-shell 执行）'
+    required: true
+  container-shell:
+    description: '容器内执行命令的 shell（含参数，按空白拆 argv）；Alpine 只有 /bin/sh，默认 /bin/sh -c'
+    required: false
+    default: '/bin/sh -c'
+  env:
+    description: '额外传入容器的环境变量（多行 KEY=VALUE，每行一个），如 CHROMIUM_USER_FLAGS'
+    required: false
+    default: ''
+  bin-dir:
+    description: '产物目录（相对 working-directory）；留空则不上传 artifact'
+    required: false
+    default: ''
+  artifact-name:
+    description: 'artifact 名称；留空 = <image>'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # ---------- 1. 解析镜像引用与挂载路径 ----------
+    # 执行：所有场景
+    - name: Resolve image reference
+      id: resolve
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+        IMAGE_REGISTRY: ${{ inputs.image-registry }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        BIN_DIR: ${{ inputs.bin-dir }}
+      run: |
+        set -euo pipefail
+
+        case "${IMAGE}" in
+          alpine)   image_repo="${IMAGE_REGISTRY%/}" ;;
+          chromium) image_repo="${IMAGE_REGISTRY%/}/chromium" ;;
+          *)
+            echo "::error::image 只接受 alpine / chromium，收到：${IMAGE}"
+            exit 1
+            ;;
+        esac
+
+        # registry 仓库路径要求小写；用 POSIX 字符类避免 UTF-8 locale 下误匹配
+        case "${image_repo}" in
+          *[[:upper:]]*)
+            echo "::error::image-registry 不能含大写字母：${image_repo}"
+            exit 1
+            ;;
+        esac
+
+        # 镜像引用：tag 拼 :tag，digest 支持 sha256:... 与 @sha256:... 两种写法
+        case "${IMAGE_TAG}" in
+          '')
+            echo "::error::image-tag 不能为空"
+            exit 1
+            ;;
+          sha256:*)  image_ref="${image_repo}@${IMAGE_TAG}" ;;
+          @sha256:*) image_ref="${image_repo}${IMAGE_TAG}" ;;
+          *)         image_ref="${image_repo}:${IMAGE_TAG}" ;;
+        esac
+
+        # 容器内工作目录 = 挂载点 /workspace + working-directory
+        wd="${WORKING_DIRECTORY%/}"
+        while [ "${wd#./}" != "${wd}" ]; do wd="${wd#./}"; done
+        case "${wd}" in
+          /* | [[:alpha:]]:*)
+            echo "::error::working-directory 必须是相对仓库根的路径（如 . 或 app），收到：${WORKING_DIRECTORY}"
+            exit 1
+            ;;
+        esac
+        if [ -z "${wd}" ] || [ "${wd}" = "." ]; then
+          container_wd="/workspace"
+        else
+          container_wd="/workspace/${wd}"
+        fi
+
+        # artifact 路径是 workspace 相对路径，供 upload-artifact 使用
+        name="${ARTIFACT_NAME:-${IMAGE}}"
+        case "${BIN_DIR}" in
+          '') path='' ;;
+          /* | [[:alpha:]]:*)
+            echo "::error::bin-dir 必须是相对 working-directory 的路径，收到：${BIN_DIR}"
+            exit 1
+            ;;
+          *)
+            if [ "${wd}" = "." ]; then
+              path="${BIN_DIR}"
+            else
+              path="${wd}/${BIN_DIR}"
+            fi
+            ;;
+        esac
+
+        {
+          printf 'image_ref=%s\n' "${image_ref}"
+          printf 'container_wd=%s\n' "${container_wd}"
+          printf 'artifact_name=%s\n' "${name}"
+          printf 'artifact_path=%s\n' "${path}"
+        } >>"${GITHUB_OUTPUT}"
+
+        echo "image:    ${image_ref}"
+        echo "workdir:  ${container_wd}"
+        echo "artifact: ${path:-<不上传>}"
+
+    # ---------- 2. 在容器里执行命令 ----------
+    # 用 run: docker run 而不是 uses: 直接引用镜像：uses 不支持表达式拼动态 tag。
+    # --entrypoint 覆盖镜像 ENTRYPOINT 后执行命令串；container-shell 可按需覆盖。
+    # 执行：所有场景（仅 Linux runner）
+    - name: Run in container
+      shell: bash
+      env:
+        IMAGE_REF: ${{ steps.resolve.outputs.image_ref }}
+        CONTAINER_WD: ${{ steps.resolve.outputs.container_wd }}
+        CONTAINER_SHELL: ${{ inputs.container-shell }}
+        COMMAND: ${{ inputs.command }}
+        EXTRA_ENV: ${{ inputs.env }}
+      run: |
+        set -euo pipefail
+
+        if [ "${RUNNER_OS}" != "Linux" ]; then
+          echo "::error::本 action 需要 Linux runner（runner.os=${RUNNER_OS}）：Docker 只能跑 linux 容器"
+          exit 1
+        fi
+        command -v docker >/dev/null 2>&1 \
+          || { echo "::error::runner 上没有 docker 命令"; exit 1; }
+        [ -n "${COMMAND}" ] || { echo "::error::command 不能为空"; exit 1; }
+
+        # container-shell 按空白拆成 argv：首词是可执行文件，其余是参数，
+        # 最后追加命令字符串。例：/bin/sh -c → sh -c '<命令>'
+        set -f
+        # shellcheck disable=SC2086  # 有意按空白拆词
+        set -- ${CONTAINER_SHELL}
+        set +f
+        [ "$#" -ge 1 ] || { echo "::error::container-shell 不能为空"; exit 1; }
+        shell_bin="$1"
+        shift
+
+        # env 输入是多行 KEY=VALUE，逐行校验后转成 --env 参数
+        env_args=()
+        if [ -n "${EXTRA_ENV}" ]; then
+          while IFS= read -r line || [ -n "${line}" ]; do
+            [ -z "${line}" ] && continue
+            case "${line}" in
+              *=*) env_args+=(--env "${line}") ;;
+              *)
+                echo "::error::env 每行必须是 KEY=VALUE，收到：${line}"
+                exit 1
+                ;;
+            esac
+          done <<<"${EXTRA_ENV}"
+        fi
+
+        echo "镜像 ${IMAGE_REF}；容器内工作目录 ${CONTAINER_WD}"
+        docker run --rm \
+          -v "${GITHUB_WORKSPACE}:/workspace" \
+          -w "${CONTAINER_WD}" \
+          -e CI \
+          -e GITHUB_ACTIONS \
+          ${env_args[@]+"${env_args[@]}"} \
+          --entrypoint "${shell_bin}" \
+          "${IMAGE_REF}" "$@" "${COMMAND}"
+
+    # ---------- 3. 上传产物 ----------
+    # 执行：仅 bin-dir 非空
+    - name: Upload artifact
+      if: inputs.bin-dir != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.resolve.outputs.artifact_name }}
+        path: ${{ steps.resolve.outputs.artifact_path }}
+        if-no-files-found: error

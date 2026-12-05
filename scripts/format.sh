@@ -73,6 +73,7 @@ YAML_TARGETS=(
   ".cnb"
   ".github"
   ".cnb.yml"
+  "action.yml"
 )
 YAML_EXCLUDES=()
 
