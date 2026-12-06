@@ -64,14 +64,14 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.alpine`。
 
 ### 一次构建产出的全部标签（逐条）
 
-| 标签                             | 类型                       | 内容                                                     | 什么时候出现       |
-|----------------------------------|----------------------------|----------------------------------------------------------|--------------------|
-| `3.24.3`（通用写法 `<version>`） | 多架构 manifest list       | amd64 + arm64 的产物本体，这次构建唯一的「真」标签       | 每次构建，最先推   |
-| `3.24`（通用写法 `<minor>`）     | 多架构 manifest list，别名 | 从最新的 `3.24.x` 提升，滚动 minor                       | 冒烟通过后提升     |
-| `latest`                         | 多架构 manifest list，别名 | 最近一次成功构建                                         | 冒烟通过后最后提升 |
-| `3.24.3-linux-amd64`             | 单平台清单                 | `3.24.3` 里 amd64 的那一份，digest 与 index 条目一致     | 构建后立即派生     |
-| `3.24.3-linux-arm64`             | 单平台清单                 | `3.24.3` 里 arm64 的那一份                               | 同上               |
-| `buildcache`                     | registry 缓存清单          | 构建缓存，不是镜像本体；每次构建读写 `<镜像>:buildcache` | 首次构建后出现     |
+| 标签                             | 类型                       | 内容                                                                                        | 什么时候出现       |
+|----------------------------------|----------------------------|---------------------------------------------------------------------------------------------|--------------------|
+| `3.24.3`（通用写法 `<version>`） | 多架构 manifest list       | amd64 + arm64 的产物本体，这次构建唯一的「真」标签                                          | 每次构建，最先推   |
+| `3.24`（通用写法 `<minor>`）     | 多架构 manifest list，别名 | 从最新的 `3.24.x` 提升，滚动 minor                                                          | 冒烟通过后提升     |
+| `latest`                         | 多架构 manifest list，别名 | 最近一次成功构建                                                                            | 冒烟通过后最后提升 |
+| `3.24.3-linux-amd64`             | 单平台清单                 | `3.24.3` 里 amd64 的那一份，digest 与 index 条目一致                                        | 构建后立即派生     |
+| `3.24.3-linux-arm64`             | 单平台清单                 | `3.24.3` 里 arm64 的那一份                                                                  | 同上               |
+| `buildcache`                     | registry 缓存清单          | 构建缓存，不是镜像本体；CNB 读写 `<镜像>:buildcache`，GitHub 按架构拆成 `buildcache-<arch>` | 首次构建后出现     |
 
 三点说明：
 
@@ -114,7 +114,7 @@ FROM docker.cnb.cool/dtapp/alpine:latest
 - 手动：仓库页面 → 流水线 → 点击「打包 Alpine 镜像（多架构 amd64 + arm64）」按钮。`version` 可留空（等价于 `latest`，跟随上游），也可填 `3.25`、`3.25.1` 或 `3.25.1@sha256:<64 位 hex>`
 - 定时：CNB 每天 `00:05`（Asia/Shanghai）自动构建；GitHub 侧为 UTC `00:05`（= 北京 `08:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。**定时任务没有按钮输入，`version` 传不了**，等价于留空：走 `Dockerfile` 默认的 `alpine:latest`，自动跟随上游补丁与小版本；想钉某个版本（`3.25` / `3.25.1` / digest）只能手动点按钮。
 
-一次 `docker buildx build --platform linux/amd64,linux/arm64 --push` 直接产出多架构 manifest list， 单平台标签与 `latest` 都是在这之后用 `imagetools create` 从版本标签派生的，不存在「先构建、再等两条都完成、 最后合并清单」的时序问题，也不需要额外的合并任务。构建读写自己的 `<镜像>:buildcache`，装包层的失效点是 APK 索引指纹：索引不变就命中，任何包升级就重跑 `apk add`，所以「重建 = 刷新依赖」仍然成立，但没变化时不再白装一遍。机制见[缓存实现](../cache-implementation.md)。
+CNB 侧一次 `docker buildx build --platform linux/amd64,linux/arm64 --push` 直接产出多架构 manifest list，单平台标签与 `latest` 都是在这之后用 `imagetools create` 从版本标签派生的，不存在「先构建、再等两条都完成、最后合并清单」的时序问题，也不需要额外的合并任务。GitHub 侧改用 `ubuntu-26.04`（amd64）与 `ubuntu-26.04-arm`（arm64）两个原生 Runner 并行构建单架构，再由 merge job 合并清单、冒烟并提升标签，不用 QEMU（见 [GitHub 构建方式](../github.md#构建方式两个原生-runner--merge)）。两侧的 registry 缓存：CNB 读写 `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`；装包层的失效点是 APK 索引指纹，索引不变就命中，任何包升级就重跑 `apk add`，所以「重建 = 刷新依赖」仍然成立，但没变化时不再白装一遍。机制见[缓存实现](../cache-implementation.md)。
 
 相关配置：
 

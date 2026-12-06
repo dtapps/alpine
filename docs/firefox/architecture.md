@@ -103,7 +103,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 
 所以单平台标签现在直接指向该架构的镜像清单，不再是「带 attestation 的 index」；这也是发布构建统一带 `--provenance=false --sbom=false` 的原因（buildx 版本不支持这两个参数时脚本自动跳过）。
 
-构建用 `--build-arg FIREFOX_BASE_IMAGE=<基座>@<digest>`（另带 `FIREFOX_BASE_NAME` / `FIREFOX_BASE_DIGEST` 供 OCI 标签使用）与 `--build-arg ALPINE_VERSION=<实际版本>`。两个平台都用 registry 缓存（`<镜像>:buildcache`，`mode=min`），装包层的缓存键里带 `APK_INDEX_DIGEST`（见下）。镜像内容是 Alpine 基础系统（含 `curl` / `drill` / `git` / `nc`） + `firefox` 与它的图形/渲染依赖 + 时区数据，体积在数百 MB 量级（比纯 alpine 大一个数量级），这是 Firefox 依赖带来的预期结果，不是漏清缓存。
+构建用 `--build-arg FIREFOX_BASE_IMAGE=<基座>@<digest>`（另带 `FIREFOX_BASE_NAME` / `FIREFOX_BASE_DIGEST` 供 OCI 标签使用）与 `--build-arg ALPINE_VERSION=<实际版本>`。两个平台都用 registry 缓存（CNB `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`，均 `mode=min`），装包层的缓存键里带 `APK_INDEX_DIGEST`（见下）。镜像内容是 Alpine 基础系统（含 `curl` / `drill` / `git` / `nc`） + `firefox` 与它的图形/渲染依赖 + 时区数据，体积在数百 MB 量级（比纯 alpine 大一个数量级），这是 Firefox 依赖带来的预期结果，不是漏清缓存。
 
 `version` / `ALPINE_VERSION` 决定解析哪个基座标签，**具体 Firefox 版本由该基座 Alpine 版本的软件包仓库决定**，构建脚本没有也不该有「指定 Firefox 版本」的参数。
 

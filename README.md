@@ -120,7 +120,7 @@ GitHub 的 hosted runner 在境外，直连官方源最快，这一侧的 Docker
 ## 约定
 
 - 提交前跑 `make format`（yamlfmt / markdownfmt / shfmt / dockerfmt）；范围包含 `.cnb/`、`.github/` 两侧的脚本、Dockerfile 与流水线配置。改了脚本再跑 `shellcheck -s sh <file>`。
-- 标签是对外契约：改名或删除标签要先按各镜像 `images-and-tags.md` 里的兼容流程走；制品库列表里「多架构 / 单平台」和「压缩后 vs 解压后」的口径，见三个镜像 README 的「制品库列表里的标签与数字怎么读」一节。两个平台都使用 registry 缓存，列表里会各多一个 `buildcache` 缓存清单，它不是可拉取的镜像标签。
+- 标签是对外契约：改名或删除标签要先按各镜像 `images-and-tags.md` 里的兼容流程走；制品库列表里「多架构 / 单平台」和「压缩后 vs 解压后」的口径，见三个镜像 README 的「制品库列表里的标签与数字怎么读」一节。两个平台都使用 registry 缓存：CNB 每个镜像多一个 `buildcache` 缓存清单，GitHub 按架构拆成两个 `buildcache-<arch>`；它们不是可拉取的镜像标签。
 - 两个平台的 Dockerfile 与脚本是两份副本（`.cnb/`、`.github/`）：改镜像内容、标签规则或冒烟断言时两处都要改；只改平台胶水时各改各的。平台层说明见 [docs/cnb.md](docs/cnb.md) 与 [docs/github.md](docs/github.md)。
 - 安全报告走 [SECURITY.md](SECURITY.md)，贡献流程与硬性规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 文档入口：[docs/README.md](docs/README.md)。

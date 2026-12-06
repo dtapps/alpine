@@ -58,7 +58,7 @@ chromium:3.24.3-linux-arm64
 
 标签里的版本**不是入参**：脚本从基座容器里读 `/etc/alpine-release`，把 `dtapp/alpine:latest` 解析成 `3.24.3` 这种确定值。`version` 入参只决定选哪个基座标签（`latest` / `3.24` / `3.24.3`）。`latest` 与 minor 只在 `dtapp/alpine` 的同名标签已指向同一 digest 时提升，所以 Chromium 永远不会跑到基座前面。
 
-`-cjk` / `-headless` 不再发布；需要中文字体或内置无头参数时，用 `WITH_CJK=1` / `Dockerfile.headless` 自行派生。两个平台现在都用 registry 缓存（`<镜像>:buildcache`）：装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`，上游补丁照样进得来。旧标签的替代方案见 [镜像与标签](images-and-tags.md#旧标签怎么迁移)。
+`-cjk` / `-headless` 不再发布；需要中文字体或内置无头参数时，用 `WITH_CJK=1` / `Dockerfile.headless` 自行派生。两个平台都用 registry 缓存（CNB `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`）：装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`，上游补丁照样进得来。旧标签的替代方案见 [镜像与标签](images-and-tags.md#旧标签怎么迁移)。
 
 单平台标签由 `docker buildx imagetools create` 从同一份 manifest list 里取 digest 打出来，不是重新构建，digest 与多架构标签里的对应条目完全一致。详见 [镜像与标签](images-and-tags.md)。
 

@@ -1,14 +1,22 @@
 #!/bin/sh
 # ===================================================================
-# GitHub Actions 专用：多架构（linux/amd64 + linux/arm64）构建并推送
+# GitHub Actions 专用（build-chromium 工作流）：两阶段构建并推送
 # Chromium 镜像到 GHCR
 #
+#   STAGE=build  → 在原生 Runner 上构建并推送单架构镜像：
+#                  ghcr.io/<owner>/<repo>/chromium:<alpine 版本>-linux-<arch>
+#   STAGE=merge  → 合并 amd64 / arm64 为一个多架构清单：
+#                  ghcr.io/<owner>/<repo>/chromium:<alpine 版本>，
+#                  再派生单平台标签、冒烟、按基座对齐门禁提升 <major.minor> / latest
+#
 # 这是 .cnb/scripts/build-chromium.sh 的 GitHub 侧副本：两个平台有意各留一份，
-# 不互相引用。与 CNB 版的差异只在平台胶水与缓存后端：
+# 不互相引用。与 CNB 版的差异只在平台胶水、构建方式与缓存后端：
 #   · 地址与身份从 Actions 内置变量派生（IMAGE ← ghcr.io + GITHUB_REPOSITORY，
 #     REGISTRY_USER ← GITHUB_ACTOR，REVISION ← GITHUB_SHA，IMAGE_SOURCE ←
 #     https://github.com/<GITHUB_REPOSITORY>），不再读 CNB_* 变量；
-#   · 层缓存用 registry 缓存（type=registry，<镜像>:buildcache），与 CNB 侧同构；
+#   · 原生 linux/amd64、linux/arm64 Runner 各建一个架构，merge job 合并清单
+#     （CNB 在单个 amd64 Runner 上用 buildx + QEMU）；
+#   · 层缓存用 registry 缓存（type=registry，<镜像>:buildcache-<arch>）；
 #   · 元数据写 .github/annotation-chromium.json（供 Step Summary / artifact），
 #     不再写 CNB annotation；同时把结果写进 GITHUB_OUTPUT。
 #
@@ -18,7 +26,7 @@
 # 标签与 Alpine 基础镜像同一套契约 —— 版本号来自基座，不是入参：
 #   <alpine 版本> / <major.minor> / latest / <版本>-linux-{amd64,arm64}
 #
-# 设计约束（改之前先读，六条互相牵制）：
+# 设计约束（改之前先读，七条互相牵制）：
 #   1. 镜像必须挂在 <repo>/chromium 这个子路径下：同一命名空间下还有 Alpine
 #      基础镜像（<repo>），chromium 若推到 <repo> 会把它的 latest 顶掉。
 #   2. 必须 source 执行：GITHUB_OUTPUT 与 export 只在当前 shell 生效。
@@ -30,8 +38,11 @@
 #   5. registry 缓存按「上游是否真的变了」失效：装包层的缓存键里带 APK 索引
 #      指纹（apk update 后对 APKINDEX 求 sha256）。索引不变就命中；任何包升级
 #      就重跑 apk add。每日 cron 仍然检查上游，但没变化时不再白装 761 MiB。
-#      CACHE=off 可退回全量重建。
-#   6. 变体（-cjk / -headless）不再发布；需要时自行用 WITH_CJK=1 /
+#      缓存 ref 按架构拆成 <镜像>:buildcache-<arch>，两个原生 Runner 并行写时
+#      不会互相覆盖。CACHE=off 可退回全量重建。
+#   6. build 阶段只推 <版本>-linux-<arch>；合并、冒烟、提升全部在 merge 阶段，
+#      冒烟失败时多架构 <版本> / latest / minor 都不会动。
+#   7. 变体（-cjk / -headless）不再发布；需要时自行用 WITH_CJK=1 /
 #      Dockerfile.headless 派生。
 #
 # 依赖：docker buildx（setup-buildx-action 提供）、jq 可选、git 可选。
@@ -40,11 +51,12 @@ set -eu
 
 # ---------- 常量 ----------
 DOCKERFILE=".github/docker/Dockerfile.chromium"
-PLATFORMS="linux/amd64,linux/arm64"
+STAGE="${STAGE:-}"
+ARCH="${ARCH:-}"
 MIN_IMAGE_BYTES=1048576
 EPOCH_DATE="1970-01-01T00:00:00Z"
 ANNOTATION_FILE=".github/annotation-chromium.json"
-# registry 缓存：每个镜像用自己的 <镜像>:buildcache，不和上游/下游共用
+# registry 缓存：每个镜像用自己的 <镜像>:buildcache-<arch>，不和上游/下游共用
 CACHE_REF_SUFFIX="buildcache"
 CACHE_MODE="min"
 # 基座由另一条 workflow 产出：手动触发时最多等 5 分钟（20 × 15s）
@@ -60,7 +72,7 @@ die() {
 }
 
 # ---------- CACHE 开关 ----------
-# on（默认）：读写 <镜像>:buildcache；off：--no-cache 全量重建。
+# on（默认）：读写 <镜像>:buildcache-<arch>；off：--no-cache 全量重建。
 # 缓存解析失败时脚本会自动把本次降级成 off，不会带着空键去读旧缓存。
 CACHE="${CACHE:-on}"
 case "${CACHE}" in
@@ -68,10 +80,38 @@ case "${CACHE}" in
   *) die "CACHE 只接受 on / off，收到：${CACHE}" ;;
 esac
 
+# ---------- STAGE / ARCH ----------
+case "${STAGE}" in
+  build | merge) : ;;
+  *) die "STAGE 只接受 build / merge，收到：${STAGE:-空}" ;;
+esac
+if [ "${STAGE}" = "build" ]; then
+  case "${ARCH}" in
+    amd64 | arm64) : ;;
+    *) die "STAGE=build 需要 ARCH=amd64 或 arm64，收到：${ARCH:-空}" ;;
+  esac
+else
+  [ -z "${ARCH}" ] || die "STAGE=merge 不接受 ARCH（收到：${ARCH}）"
+fi
+# 容器解析跟随所在 Runner 的原生架构：build 阶段各架构原生跑，merge 在 amd64 上跑。
+RUN_PLATFORM="linux/${ARCH:-amd64}"
+
 # ---------- manifest / 体积助手 ----------
 manifest_digest_for() ( # $1=镜像引用 $2=arch
   ref=$1
   arch=$2
+  # 单架构产物是普通镜像清单（--provenance=false）：它没有平台列表，
+  # 自己的 digest 就是该架构的清单 digest。用 mediaType 判断，不要去读
+  # 不存在的 .Manifest.Manifests 字段（普通清单的 .Manifest 是 Descriptor）。
+  media_type="$(docker buildx imagetools inspect "${ref}" \
+    --format '{{.Manifest.MediaType}}' 2>/dev/null || true)"
+  case "${media_type}" in
+    *manifest.list* | *image.index*) : ;;
+    *)
+      docker buildx imagetools inspect "${ref}" --format '{{.Manifest.Digest}}' 2>/dev/null || true
+      return 0
+      ;;
+  esac
   digest=""
   if command -v jq >/dev/null 2>&1; then
     digest="$(docker buildx imagetools inspect "${ref}" \
@@ -142,7 +182,7 @@ image_size_mb() ( # $1=镜像引用 $2=arch
 # 解析失败输出空串，调用方据此关闭缓存（宁可全量重建，也不读可能过期的缓存）。
 resolve_apk_index_digest() ( # $1=基础镜像引用
   ref=$1
-  docker run --rm --platform linux/amd64 "${ref}" sh -eu -c '
+  docker run --rm --platform "${RUN_PLATFORM}" "${ref}" sh -eu -c '
     apk update >/dev/null 2>&1
     printf "APK_INDEX_DIGEST=%s\n" \
       "$(cat /var/cache/apk/APKINDEX.* 2>/dev/null | sha256sum | cut -d" " -f1)"
@@ -247,9 +287,14 @@ version=$(printf '%s' "${version}" | sed 's/[^[:print:]]//g')
 [ -n "${version}" ] || version="latest"
 
 echo "=============================="
-echo "🔧 构建多架构 Chromium 镜像（GHCR）"
+if [ "${STAGE}" = "build" ]; then
+  echo "🔧 构建单架构 Chromium 镜像（GHCR / linux-${ARCH}）"
+else
+  echo "🔗 合并多架构清单并发布 Chromium 镜像（GHCR）"
+fi
 echo "=============================="
 info "IMAGE     ${IMAGE}"
+if [ -n "${ARCH}" ]; then info "ARCH      ${ARCH}"; fi
 info "version   ${version}（Alpine 版本；latest = 跟随基座 latest）"
 info "SOURCE    ${IMAGE_SOURCE}"
 
@@ -318,7 +363,7 @@ docker buildx imagetools inspect "${BASE_REF}" >/dev/null 2>&1 \
   || die "找不到基座 ${BASE_REF}：先运行 build-alpine workflow 并传入相同的 version（latest 由每日 00:05 UTC 任务产出），再重试"
 
 info "解析基座 ${BASE_REF} 的实际 Alpine 版本"
-ALPINE_REAL="$(docker run --rm --platform linux/amd64 "${BASE_REF}" \
+ALPINE_REAL="$(docker run --rm --platform "${RUN_PLATFORM}" "${BASE_REF}" \
   cat /etc/alpine-release 2>/dev/null | sed 's/-r[0-9]*$//' | tr -d '[:space:]' || true)"
 printf '%s' "${ALPINE_REAL}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
   || die "无法从 ${BASE_REF} 解析 Alpine 版本（得到：${ALPINE_REAL:-空}），检查 GHCR 与网络"
@@ -369,57 +414,71 @@ COMMON_ARGS="--pull --provenance=false --sbom=false ${EXPECTED_ARG} \
   --build-arg BUILD_DATE=${BUILD_DATE} \
   --build-arg BUILD_REVISION=${BUILD_REVISION}"
 
-# ---------- 5. 一次多架构构建 ----------
-# registry 缓存：每个镜像用自己的 <镜像>:buildcache，mode=min（单阶段构建）。
-CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}"
-CACHE_FROM_READY=""
-if [ "${CACHE}" = "on" ]; then
-  if docker buildx imagetools inspect "${CACHE_REF}" >/dev/null 2>&1; then
-    CACHE_FROM_READY=yes
-    info "缓存源 ${CACHE_REF} 可读，本次尝试命中"
-  else
-    info "缓存源 ${CACHE_REF} 还不存在，本次只写不读"
+# ---------- 5. 原生单架构构建（STAGE=build） ----------
+# 每个架构在自己的原生 Runner 上构建一次，只推 <版本>-linux-<arch>；
+# 多架构 <版本> 与 latest / minor 由 merge 阶段产生，冒烟失败时它们不会动。
+# 缓存 ref 按架构拆分：两个原生 Runner 并行写同一个 ref 会互相覆盖。
+if [ "${STAGE}" = "build" ]; then
+  CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"
+  CACHE_FROM_READY=""
+  if [ "${CACHE}" = "on" ]; then
+    if docker buildx imagetools inspect "${CACHE_REF}" >/dev/null 2>&1; then
+      CACHE_FROM_READY=yes
+      info "缓存源 ${CACHE_REF} 可读，本次尝试命中"
+    else
+      info "缓存源 ${CACHE_REF} 还不存在，本次只写不读"
+    fi
   fi
-fi
 
-build_image() (
-  mode=$1
-  # shellcheck disable=SC2086 # COMMON_ARGS 需要按空格拆开
-  set -- -t "${IMAGE}:${STAMP}" --platform "${PLATFORMS}" ${COMMON_ARGS}
-  case "${mode}" in
-    on)
-      if [ -n "${CACHE_FROM_READY}" ]; then
-        set -- "$@" --cache-from "type=registry,ref=${CACHE_REF}"
-      fi
-      set -- "$@" --cache-to "type=registry,ref=${CACHE_REF},mode=${CACHE_MODE}"
-      ;;
-    off) set -- "$@" --no-cache ;;
-    *) : ;;
-  esac
-  set -- "$@" -f "${DOCKERFILE}" --push .
-  docker buildx build "$@"
-)
+  build_image() (
+    mode=$1
+    # shellcheck disable=SC2086 # COMMON_ARGS 需要按空格拆开
+    set -- -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARCH}" ${COMMON_ARGS}
+    case "${mode}" in
+      on)
+        if [ -n "${CACHE_FROM_READY}" ]; then
+          set -- "$@" --cache-from "type=registry,ref=${CACHE_REF}"
+        fi
+        set -- "$@" --cache-to "type=registry,ref=${CACHE_REF},mode=${CACHE_MODE}"
+        ;;
+      off) set -- "$@" --no-cache ;;
+      *) : ;;
+    esac
+    set -- "$@" -f "${DOCKERFILE}" --push .
+    docker buildx build "$@"
+  )
 
-info "构建 ${IMAGE}:${STAMP}（${PLATFORMS}）"
-if [ "${CACHE}" = "off" ]; then
-  build_image off || die "docker buildx build 失败（CACHE=off）"
-elif ! build_image on; then
-  # 有的 registry 不接受 buildx 缓存清单，而且缓存导出是在镜像推完之后才报错。
-  # 去掉缓存重试一次，别让当天的构建白跑。
-  warn "带缓存的构建失败：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
-  build_image plain || die "docker buildx build 失败"
+  info "构建 ${IMAGE}:${STAMP}-linux-${ARCH}（linux/${ARCH}）"
+  if [ "${CACHE}" = "off" ]; then
+    build_image off || die "docker buildx build 失败（CACHE=off）"
+  elif ! build_image on; then
+    # 有的 registry 不接受 buildx 缓存清单，而且缓存导出是在镜像推完之后才报错。
+    # 去掉缓存重试一次，别让当天的构建白跑。
+    warn "带缓存的构建失败：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
+    build_image plain || die "docker buildx build 失败"
+  fi
+
+  ARCH_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}-linux-${ARCH}" \
+    --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
+  [ -n "${ARCH_DIGEST}" ] || die "无法读取 ${IMAGE}:${STAMP}-linux-${ARCH} 的 manifest digest"
+  info "linux/${ARCH} digest ${ARCH_DIGEST}"
+
+  echo "=============================="
+  echo "✅ 单架构构建完成 ${IMAGE}:${STAMP}-linux-${ARCH}"
+  echo "=============================="
+  exit 0
 fi
 
 # ---------- imagetools create 重试包装 ----------
 # 刚写完 registry 缓存清单就回读 blob 时，制品库偶尔返回截断响应
 # （copy ...: unexpected EOF），GHCR 也一样可能遇到。重推同一份 manifest 是
 # 幂等的：重试 3 次、间隔 5s/10s，全失败才交给调用方 die。与 .cnb/scripts 同构。
-create_tag_with_retry() (
+create_tag_with_retry() ( # $1=目标标签，其余=源引用（可多个）
   tag=$1
-  src=$2
+  shift
   retry_n=1
   while [ "${retry_n}" -le 3 ]; do
-    if docker buildx imagetools create -t "${tag}" "${src}"; then
+    if docker buildx imagetools create -t "${tag}" "$@"; then
       return 0
     fi
     if [ "${retry_n}" -eq 3 ]; then
@@ -432,7 +491,22 @@ create_tag_with_retry() (
   return 1
 )
 
-# ---------- 6. 从同一 manifest 派生单平台标签 ----------
+# ---------- 6. 合并多架构清单（STAGE=merge） ----------
+# 取每个架构镜像清单的 digest（不是 <版本>-linux-<arch> 标签本身的 index digest），
+# 两个普通镜像清单合成出来的才是标准的多架构 index。
+DIGEST_AMD64="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-amd64" amd64)"
+DIGEST_ARM64="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-arm64" arm64)"
+[ -n "${DIGEST_AMD64}" ] || die "找不到 ${IMAGE}:${STAMP}-linux-amd64（amd64 构建可能未完成）"
+[ -n "${DIGEST_ARM64}" ] || die "找不到 ${IMAGE}:${STAMP}-linux-arm64（arm64 构建可能未完成）"
+
+info "合并 ${IMAGE}:${STAMP}"
+info "  amd64 ${DIGEST_AMD64}"
+info "  arm64 ${DIGEST_ARM64}"
+create_tag_with_retry "${IMAGE}:${STAMP}" \
+  "${IMAGE}@${DIGEST_AMD64}" "${IMAGE}@${DIGEST_ARM64}" \
+  || die "合并 ${IMAGE}:${STAMP} 失败（已重试 3 次）"
+
+# ---------- 7. 从同一 manifest 派生单平台标签 ----------
 for arch in amd64 arm64; do
   digest="$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")"
   [ -n "${digest}" ] || die "未在 ${IMAGE}:${STAMP} 中找到 linux/${arch} 条目"
@@ -441,7 +515,7 @@ for arch in amd64 arm64; do
   info "派生 ${IMAGE}:${STAMP}-linux-${arch} ← ${digest}"
 done
 
-# ---------- 7. 冒烟测试（amd64，只跑一次） ----------
+# ---------- 8. 冒烟测试（amd64，只跑一次） ----------
 docker pull --platform linux/amd64 "${IMAGE}:${STAMP}" >/dev/null 2>&1 \
   || die "拉取 ${IMAGE}:${STAMP} 失败，latest 未提升"
 info "冒烟测试 ${IMAGE}:${STAMP}（linux/amd64）"
@@ -470,7 +544,7 @@ label_version="$(docker image inspect \
   || die "OCI label 校验失败：version=${label_version:-<空>}，期望 ${STAMP}"
 info "chromium ${CHROMIUM_VERSION}，渲染、时区与基座标签校验通过"
 
-# ---------- 8. 提升可变标签（冒烟通过、且基座已对齐） ----------
+# ---------- 9. 提升可变标签（冒烟通过、且基座已对齐） ----------
 # 与 golang/fnpack 相同的门闸：只有 <repo>:<tag> 已经指向本次基座 digest，
 # 才把 chromium 的同名标签提升过去。手动构建旧分支（如 3.24）时，latest 仍在
 # 3.25 上，这里会自动跳过，不会把 chromium:latest 拉回旧版本。
@@ -501,7 +575,7 @@ for tag in "${MINOR}" latest; do
   info "提升 ${IMAGE}:${tag} → ${STAMP}"
 done
 
-# ---------- 9. 元数据 ----------
+# ---------- 10. 元数据 ----------
 MANIFEST_REF="${IMAGE}:${STAMP}"
 DIGEST="$(docker buildx imagetools inspect "${MANIFEST_REF}" \
   --format '{{.Manifest.Digest}}' 2>/dev/null || true)"

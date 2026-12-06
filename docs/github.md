@@ -6,18 +6,33 @@
 
 GitHub 侧不 `source` CNB 的脚本，也不与 CNB 共用 Dockerfile。两个平台各有一份完整实现：
 
-| 职责       | CNB 侧                                                                  | GitHub 侧                                                                  |
-|------------|-------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| Dockerfile | `.cnb/docker/Dockerfile.alpine`                                         | `.github/docker/Dockerfile.alpine`                                         |
-|            | `.cnb/docker/Dockerfile.chromium`、`Dockerfile.headless`                | `.github/docker/Dockerfile.chromium`、`Dockerfile.headless`                |
-|            | `.cnb/docker/Dockerfile.firefox`                                        | `.github/docker/Dockerfile.firefox`                                        |
-| 构建脚本   | `.cnb/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` | `.github/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` |
-| 流水线     | `.cnb.yml` + `.cnb/workflows/`                                          | `.github/workflows/`                                                       |
-| 元数据     | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + artifact                       |
+| 职责        | CNB 侧                                                                  | GitHub 侧                                                                  |
+|-------------|-------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| Dockerfile  | `.cnb/docker/Dockerfile.alpine`                                         | `.github/docker/Dockerfile.alpine`                                         |
+|             | `.cnb/docker/Dockerfile.chromium`、`Dockerfile.headless`                | `.github/docker/Dockerfile.chromium`、`Dockerfile.headless`                |
+|             | `.cnb/docker/Dockerfile.firefox`                                        | `.github/docker/Dockerfile.firefox`                                        |
+| 构建脚本    | `.cnb/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` | `.github/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` |
+| Runner 准备 | 专用 runner，无需清理                                                   | `.github/scripts/prepare.sh`（构建前释放预装 SDK 的磁盘）                  |
+| 流水线      | `.cnb.yml` + `.cnb/workflows/`                                          | `.github/workflows/`                                                       |
+| 元数据      | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + artifact                       |
 
 复制而不是共用的原因：两侧的标签规则、冒烟断言是同构的，但**平台胶水不同**——CNB 读 `CNB_*` 变量、用 `##[set-output]`、写 commit annotation、注释里还有「imports 改写」这类历史约束；GitHub 读 Actions 上下文、写 Step Summary/artifact、凭证与触发方式也不同。共用意味着任何一侧改平台细节都要考虑另一侧，也会把 CNB 的历史包袱带进 GitHub（反过来同样）。
 
 代价只有一条，且是硬性规则：**改镜像内容、标签规则、冒烟断言时，两份都要改**（见 [CONTRIBUTING](../CONTRIBUTING.md) 硬性规则）。改平台胶水（触发器、缓存、元数据落地）则只改自己那一份。
+
+## 构建方式：两个原生 Runner + merge
+
+三个镜像的 workflow 都拆成两个阶段，用原生 Runner 各建一个架构，不再用 QEMU 跨架构模拟：
+
+| job             | runner             | 做什么                                                                                         |
+|-----------------|--------------------|------------------------------------------------------------------------------------------------|
+| `build (amd64)` | `ubuntu-26.04`     | 原生构建并推送 `<版本>-linux-amd64`                                                            |
+| `build (arm64)` | `ubuntu-26.04-arm` | 原生构建并推送 `<版本>-linux-arm64`                                                            |
+| `merge`         | `ubuntu-26.04`     | 合并两个清单为多架构 `<版本>`、派生单平台标签、冒烟、提升 `<major.minor>` / `latest`、写元数据 |
+
+两个 build job 并行、互不等待（`fail-fast: false`），构建前都调用 `.github/scripts/prepare.sh` 释放预装 SDK，层缓存按架构拆成 `<镜像>:buildcache-<arch>`，避免并行写同一个标签互相覆盖。merge 通过 `needs: build` 等两个架构都完成；冒烟只跑 amd64 一次，失败时 `<major.minor>` / `latest` 不提升（多架构 `<版本>` 已在合并后写入）。
+
+脚本侧用 `STAGE=build` / `STAGE=merge` 区分：build 阶段只推 `<版本>-linux-<arch>` 就退出，merge 阶段不再构建，只合并、验证、提升与写元数据。
 
 ## 镜像地址
 
@@ -93,11 +108,13 @@ GitHub 的 `cron` 只按 UTC 解析，不会跟随仓库时区。本仓库直接
 
 ## 变量契约
 
-脚本不读任何 `CNB_*`，也不需要 workflow 把镜像名拼好传进来：默认值从 Actions 内置变量派生，显式传同名变量即可覆盖（fork、本地复跑、试推）。唯一必须由 workflow 显式传的是 `REGISTRY_TOKEN`——`GITHUB_TOKEN` 不会自动进环境变量。
+脚本不读任何 `CNB_*`，也不需要 workflow 把镜像名拼好传进来：默认值从 Actions 内置变量派生，显式传同名变量即可覆盖（fork、本地复跑、试推）。必须由 workflow 显式传的是 `REGISTRY_TOKEN`（`GITHUB_TOKEN` 不会自动进环境变量）与 `STAGE` / `ARCH`（两阶段构建）。
 
 | 变量                      | 默认来源 / workflow 传值                                                       | 作用                                                                         |
 |---------------------------|--------------------------------------------------------------------------------|------------------------------------------------------------------------------|
 | `REGISTRY_TOKEN`          | workflow：`${{ secrets.GITHUB_TOKEN }}`                                        | `docker login` 密码；Actions 临时签发，仓库里不存凭证                        |
+| `STAGE`                   | workflow：`build`（两个架构 job）/ `merge`（合并 job）                         | 阶段开关；build 只建单架构，merge 合并清单、冒烟、提升标签                   |
+| `ARCH`                    | workflow：`${{ matrix.arch }}`（仅 build 阶段）                                | `amd64` / `arm64`，决定构建平台与 `-linux-<arch>` 标签                       |
 | `IMAGE`                   | `ghcr.io` + `GITHUB_REPOSITORY`（小写），浏览器镜像加 `/chromium` / `/firefox` | 目标镜像全名；可覆盖                                                         |
 | `REGISTRY_USER`           | `GITHUB_ACTOR`                                                                 | `docker login` 用户名；可覆盖                                                |
 | `REVISION`                | `GITHUB_SHA`                                                                   | 写进 OCI `revision` 标签；可覆盖                                             |
@@ -115,20 +132,21 @@ Dockerfile 里的 `ARG IMAGE_SOURCE=…`、`ARG CHROMIUM_BASE_IMAGE=alpine:${ALP
 | 维度     | CNB                                                | GitHub Actions                                                            |
 |----------|----------------------------------------------------|---------------------------------------------------------------------------|
 | 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`  | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                   |
-| builder  | `services: docker` 自带多架构 buildx               | `docker/setup-qemu-action` + `docker/setup-buildx-action` 现装            |
-| arm64    | runner 内置 binfmt                                 | QEMU 模拟；浏览器镜像多架构因此要几十分钟（超时给到 120 分钟）            |
-| 层缓存   | 三个镜像都用 registry 缓存                         | 同左：`<镜像>:buildcache`，按 APK 索引指纹失效                            |
+| builder  | `services: docker` 自带多架构 buildx               | `docker/setup-buildx-action` 现装（docker-container driver）              |
+| 构建方式 | 单 amd64 Runner 上一次多架构（QEMU）               | 两个原生 Runner 各建一个架构，merge job 合并清单                          |
+| arm64    | runner 内置 binfmt                                 | `ubuntu-26.04-arm` 原生构建，不再模拟                                     |
+| 层缓存   | 三个镜像都用 `<镜像>:buildcache`                   | `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                           |
 | 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章 | `.github/annotation*.json` → Step Summary + `upload-artifact`（留 30 天） |
-| 磁盘     | 专用 runner                                        | hosted runner 约 14 GiB，浏览器构建前先删预装 SDK 腾空间                  |
+| 磁盘     | 专用 runner                                        | hosted runner 约 14 GiB，构建 job 先跑 `prepare.sh` 删预装 SDK 腾空间     |
 | 权限     | 组织密钥仓库 `imports`                             | `permissions: contents: read` + `packages: write` + `GITHUB_TOKEN`        |
 
-关于 registry 缓存：三个镜像都往自己的 `<镜像>:buildcache` 写缓存（`mode=min`），与 CNB 侧同构。装包层的缓存键里带 `APK_INDEX_DIGEST`，索引不变就命中、任何包升级就重跑 `apk add`。GHCR 上会因此多一个 `buildcache` 标签，它是缓存清单，不是可拉取的镜像。
+关于 registry 缓存：GitHub 侧两个架构并行构建，缓存 ref 按架构拆成 `<镜像>:buildcache-amd64` / `<镜像>:buildcache-arm64`（`mode=min`），避免并行写同一个标签互相覆盖；CNB 侧单次多架构构建，仍用 `<镜像>:buildcache`。装包层的缓存键里带 `APK_INDEX_DIGEST`，索引不变就命中、任何包升级就重跑 `apk add`。GHCR 上会因此多两个 `buildcache-*` 标签，它们是缓存清单，不是可拉取的镜像。
 
 关于 Alpine 为什么现在可以用缓存：单层 `RUN` 的缓存键已经带上 APK 索引指纹，命中只发生在「仓库里一个包都没变」时；一旦有包升级，索引变化会让装包层重跑，每日重建的「刷新依赖」语义不受影响。机制见[缓存实现](cache-implementation.md)。
 
 ## 权限与可见性
 
-- 两个 workflow 顶层声明 `permissions: contents: read` + `packages: write`：前者给 `actions/checkout`，后者给脚本 `docker login` 后对 GHCR 的读写（推 manifest / `buildcache` / 提升标签；`imagetools inspect`、冒烟 `docker pull`，浏览器镜像还要读 `build-alpine` 产出的基座）。显式声明后未列出的 scope 一律 `none`，且 `write` 隐含 `read`——**降成 `packages: read` 会让 `--push` 报 `denied: permission_denied`**。
+- 三个 workflow 顶层声明 `permissions: contents: read` + `packages: write`：前者给 `actions/checkout`，后者给脚本 `docker login` 后对 GHCR 的读写（推 manifest / `buildcache-<arch>` / 提升标签；`imagetools inspect`、冒烟 `docker pull`，浏览器镜像还要读 `build-alpine` 产出的基座）。显式声明后未列出的 scope 一律 `none`，且 `write` 隐含 `read`——**降成 `packages: read` 会让 `--push` 报 `denied: permission_denied`**。
 - 包第一次被推送后，可见性由包自己的设置决定，**不会**自动跟随仓库可见性。需要匿名可拉时，去包页面（`https://github.com/users/<owner>/packages/container/alpine`；chromium 的包名是 `alpine/chromium`，URL 里写作 `alpine%2Fchromium`）把 visibility 改成 public。
 - `source` 标签指回仓库后，包会挂在仓库的 Packages 区，仓库权限也才能顺延到包上。
 - 构建 workflow 只有 `schedule` 与 `workflow_dispatch` 两个触发；`push` / `pull_request` 不会自动构建，也没有 PR 校验作业，改完 Dockerfile 需手动触发或本地构建验证。
@@ -150,23 +168,24 @@ gh run watch
 gh run download <run-id> -n alpine-annotation
 ```
 
-| 症状                           | 常见原因                                                                     | 先看哪里                                              |
-|--------------------------------|------------------------------------------------------------------------------|-------------------------------------------------------|
-| `denied: permission_denied`    | 缺少 `packages: write`，或包已被别的仓库占用                                 | workflow 的 `permissions`、包设置                     |
-| arm64 阶段 `exec format error` | 少了 QEMU 步骤，或 `platforms: arm64` 没写                                   | `setup-qemu-action` 那一步                            |
-| `no space left on device`      | 浏览器镜像的层缓存与构建上下文吃满 14 GiB                                    | 「释放磁盘空间」步骤与 `df -h`                        |
-| 定时任务不跑                   | cron 不是 UTC、不是默认分支、或仓库 60 天无提交被停用                        | workflow 的 `on.schedule`                             |
-| `latest` 没前进                | 冒烟失败（时区、源行数、命令缺失、OCI 标签），脚本在提升前 `exit 1`          | 构建步骤日志的「冒烟测试失败」                        |
-| `找不到基座 ghcr.io/…`         | 浏览器构建早于基座、`version` 指向未构建的标签，或此时基座 manifest 还没推完 | 先跑 `build-alpine.yml`，确认 GHCR 上有该标签，再重试 |
-| 浏览器构建在断言处失败         | 填了 `expected_*_major`，但上游升了对应浏览器的主版本                        | 用新的主版本号覆盖，或传 `any` 跳过断言               |
-| `toomanyrequests`              | Docker Hub 对匿名拉取限流（runner 是共享出口 IP）                            | 构建日志；换镜像源或配置 Docker Hub 凭证              |
-| GHCR 上出现 `buildcache`       | 预期行为：registry 缓存清单，不是镜像标签                                    | 无需处理；不想用可传 `CACHE=off`                      |
+| 症状                          | 常见原因                                                                     | 先看哪里                                              |
+|-------------------------------|------------------------------------------------------------------------------|-------------------------------------------------------|
+| `denied: permission_denied`   | 缺少 `packages: write`，或包已被别的仓库占用                                 | workflow 的 `permissions`、包设置                     |
+| arm64 job `exec format error` | arm64 跑到了 amd64 Runner 上，或 `ARCH` 与 matrix 不一致                     | build job 的 `matrix.runner` 与 `ARCH`                |
+| `找不到 <版本>-linux-<arch>`  | 对应架构的 build job 失败或还没推完（merge 只 `needs: build` 都成功才跑）    | 两个 build job 的日志                                 |
+| `no space left on device`     | 浏览器镜像的层缓存与构建上下文吃满 14 GiB                                    | 「准备 Runner」步骤与 `df -h`                         |
+| 定时任务不跑                  | cron 不是 UTC、不是默认分支、或仓库 60 天无提交被停用                        | workflow 的 `on.schedule`                             |
+| `latest` 没前进               | 冒烟失败（时区、源行数、命令缺失、OCI 标签），脚本在提升前 `exit 1`          | merge job 日志的「冒烟测试失败」                      |
+| `找不到基座 ghcr.io/…`        | 浏览器构建早于基座、`version` 指向未构建的标签，或此时基座 manifest 还没推完 | 先跑 `build-alpine.yml`，确认 GHCR 上有该标签，再重试 |
+| 浏览器构建在断言处失败        | 填了 `expected_*_major`，但上游升了对应浏览器的主版本                        | 用新的主版本号覆盖，或传 `any` 跳过断言               |
+| `toomanyrequests`             | Docker Hub 对匿名拉取限流（runner 是共享出口 IP）                            | 构建日志；换镜像源或配置 Docker Hub 凭证              |
+| GHCR 上出现 `buildcache-*`    | 预期行为：registry 缓存清单，不是镜像标签                                    | 无需处理；不想用可传 `CACHE=off`                      |
 
 ## 维护约定
 
 - **两份副本要同步**：改镜像内容（`.github/docker/`）或标签/冒烟/元数据（`.github/scripts/`）时，必须同时改 `.cnb/` 里的对应实现。PR 里少改一侧，等于让两个 registry 推不同内容的同名标签。
 - **平台胶水各自维护**：触发器、时区、缓存后端、元数据落地、action 版本只改自己那一份，不要为了「统一」把 GitHub 侧的逻辑塞进 CNB 的 imports 体系，反之亦然。
-- workflow 里用到的 action（`actions/checkout`、`docker/setup-*` 等）版本由 [dependabot](../.github/dependabot.yml) 的 `github-actions` 生态扫描，升级后至少手动跑一次两条流水线。
+- workflow 里用到的 action（`actions/checkout`、`docker/setup-*` 等）版本由 [dependabot](../.github/dependabot.yml) 的 `github-actions` 生态扫描，升级后至少手动跑一次三条 workflow。
 - Dockerfile 里的基础镜像标签由 dependabot 的 `docker` 生态扫描，按 `.github/docker`、`.cnb/docker` 两个目录各配一条，改动 Dockerfile 目录时记得同步 dependabot 条目。
 - 不要在 GitHub workflow 里改用 `docker/build-push-action` 的三行式构建：标签派生、冒烟、提升顺序都在 `.github/scripts/` 里，换成 action 等于把同一份契约再实现一遍。
 

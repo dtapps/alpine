@@ -7,6 +7,11 @@
 #         · 构建脚本    .github/scripts/build-alpine.sh
 #         · 对照实现    .cnb/docker/Dockerfile.alpine + .cnb/scripts/build-alpine.sh
 #
+#   构建：两个原生 Runner 并行，各构建一个架构（不用 QEMU 跨架构）：
+#         · ubuntu-26.04     → linux/amd64
+#         · ubuntu-26.04-arm → linux/arm64
+#         两者推 <版本>-linux-<arch> 后，merge job 合并成多架构清单。
+#
 #   触发：schedule（每天跟上游）/ workflow_dispatch
 #         只有这两条：不在 push / pull_request 上自动构建。
 #
@@ -20,12 +25,11 @@
 # <版本>-linux-{amd64,arm64}），详见 docs/github.md 与
 # docs/alpine/images-and-tags.md。
 #
-# 下游：build-chromium workflow 的基座就是这里产出的 latest / <version>，
-# 所以 00:05 UTC 必须早于 Chromium 的 01:05 UTC（间隔 1 小时）。
+# 下游：build-chromium / build-firefox workflow 的基座就是这里产出的
+# latest / <version>，所以 00:05 UTC 必须早于两个浏览器镜像的定时任务。
 # ===================================================================
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
-# https://github.com/docker/setup-qemu-action
 # https://github.com/docker/setup-buildx-action
 # https://github.com/actions/upload-artifact
 name: build-alpine
@@ -65,26 +69,32 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    name: build (${{ matrix.arch }})
+    strategy:
+      # 一个架构失败不取消另一个：两边都跑完才便于对比日志
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     steps:
       - name: 检出源码
         uses: actions/checkout@v7
 
-      - name: 安装 QEMU（跨架构构建 arm64）
-        # arm64 那一层 apk add 在 amd64 runner 上靠 binfmt/QEMU 执行；
-        # 没有这一步 buildx 会在 arm64 阶段报 exec format error。
-        uses: docker/setup-qemu-action@v4
-        with:
-          platforms: arm64
+      - name: 准备 Runner
+        # 释放预装 SDK 占用的磁盘；amd64 / arm64 与三个镜像共用 prepare.sh。
+        run: sh .github/scripts/prepare.sh
 
       - name: 初始化 buildx
-        # docker-container driver 才能多架构 + 推送 manifest list；
-        # hosted runner 没有预置 builder，必须自己创建。
+        # docker-container driver 才能推送 manifest list；
+        # 原生 Runner 只构建本机架构，不需要 QEMU。
         uses: docker/setup-buildx-action@v4
 
-      - name: 构建并推送多架构镜像
-        id: build
+      - name: 构建并推送单架构镜像（原生 ${{ matrix.arch }}）
         # 镜像名、revision、source 等由脚本从 Actions 内置变量派生，不必在这里拼：
         #   IMAGE         ← ghcr.io + GITHUB_REPOSITORY（小写）
         #   REGISTRY_USER ← GITHUB_ACTOR
@@ -94,6 +104,30 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           version: ${{ inputs.version }}
+          STAGE: build
+          ARCH: ${{ matrix.arch }}
+        # 必须 source：脚本里的 export、trap 与退出码都留在当前 shell
+        run: |
+          source .github/scripts/build-alpine.sh
+
+  merge:
+    name: merge
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v7
+
+      - name: 初始化 buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 合并多架构清单、冒烟并提升标签
+        # version 与 build 阶段一致，用来解析同一个 <alpine 版本> 标签。
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ inputs.version }}
+          STAGE: merge
         # 必须 source：脚本里的 export、trap 与退出码都留在当前 shell
         run: |
           source .github/scripts/build-alpine.sh
@@ -124,4 +158,3 @@ jobs:
           path: .github/annotation.json
           if-no-files-found: warn
           retention-days: 30
-

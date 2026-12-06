@@ -159,8 +159,10 @@ services:
 | 触发器  | `schedule` + `workflow_dispatch`，其余事件不构建                                                                                  |
 | 并发    | 同一 `concurrency.group`（`image-build-${github.ref}`）；`cancel-in-progress: false` + `queue: max`，串行排队不取消正在运行的构建 |
 | 权限    | `contents: read` + `packages: write`（`GITHUB_TOKEN`）                                                                            |
-| QEMU    | `docker/setup-qemu-action` 提供 arm64 模拟                                                                                        |
+| Runner  | `ubuntu-26.04`（amd64）+ `ubuntu-26.04-arm`（arm64）两个原生 job 并行，不用 QEMU；`merge` job 合并清单、冒烟、提升标签            |
 | builder | `docker/setup-buildx-action` 创建 docker-container driver                                                                         |
+| 磁盘    | 构建 job 先跑 `sh .github/scripts/prepare.sh` 释放预装 SDK                                                                        |
+| 缓存    | registry 缓存 `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                                                                     |
 | 元数据  | `.github/annotation-*.json` → Step Summary + artifact（保留 30 天）                                                               |
 
 GitHub 的 `cron` 只认 UTC：直接写 UTC 时间 `5 0` / `5 1` / `5 2`，不要按北京时间换算（写成 16/17/18 会在 UTC 下午才跑）。

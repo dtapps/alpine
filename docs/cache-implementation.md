@@ -26,13 +26,13 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 
 ## 三个镜像与各自的缓存 ref
 
-缓存按镜像隔离，互不共用：
+缓存按镜像隔离，互不共用。CNB 单 job 一次构建两个架构，每个镜像一个 cache ref；GitHub 两个原生 Runner 并行构建单架构，缓存 ref 再按架构拆分（`<镜像>:buildcache-<arch>`），否则两个 job 会互相覆盖同一份缓存清单：
 
-| 镜像            | 产物引用                     | 缓存 ref                                |
-|-----------------|------------------------------|-----------------------------------------|
-| Alpine 基础镜像 | `<registry>/<slug>`          | `<registry>/<slug>:buildcache`          |
-| Chromium        | `<registry>/<slug>/chromium` | `<registry>/<slug>/chromium:buildcache` |
-| Firefox         | `<registry>/<slug>/firefox`  | `<registry>/<slug>/firefox:buildcache`  |
+| 镜像            | 产物引用                     | 缓存 ref                                                                       |
+|-----------------|------------------------------|--------------------------------------------------------------------------------|
+| Alpine 基础镜像 | `<registry>/<slug>`          | `<registry>/<slug>:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub）          |
+| Chromium        | `<registry>/<slug>/chromium` | `<registry>/<slug>/chromium:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub） |
+| Firefox         | `<registry>/<slug>/firefox`  | `<registry>/<slug>/firefox:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub）  |
 
 两个浏览器镜像的基座都是本仓库构建的 Alpine 镜像，但它们各有自己的装包层（chromium / firefox 闭包），所以必须用自己的 cache ref；共用会把几套完全不同的层混在一起。
 
@@ -132,7 +132,9 @@ if [ "${CACHE}" = "on" ]; then
 fi
 ```
 
-构建包成函数，`on` / `off` / `plain` 三种模式（下面以 Chromium 为例；Alpine 侧把参数直接写在 `set --` 里，结构相同）：
+GitHub 侧是单架构 job，`CACHE_REF` 会再拼上架构：`CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"`。
+
+构建包成函数，`on` / `off` / `plain` 三种模式（下面以 CNB 侧 Chromium 为例；Alpine 侧把参数直接写在 `set --` 里，结构相同；GitHub 侧只构建单架构，标签与 `--platform` 换成 `${STAMP}-linux-${ARCH}` 与 `linux/${ARCH}`）：
 
 ```sh
 build_image() (
@@ -189,7 +191,7 @@ esac
 }
 ```
 
-Chromium 侧加 `chromium_` 前缀（`chromium_apk_index_digest` / `chromium_cache`），避免和同一 commit 上 Alpine 的键互相覆盖。
+Chromium / Firefox 侧分别加 `chromium_` / `firefox_` 前缀（`chromium_apk_index_digest` / `chromium_cache` 等），避免和同一 commit 上 Alpine 的键互相覆盖。
 
 ## 为什么不用 `type=gha`
 
@@ -207,14 +209,15 @@ GitHub 侧原来用 `type=gha`，这次一并换成 registry 缓存：
 - [X] Alpine Dockerfile：`LABEL` 整块移到所有 `RUN` 之后。
 - [X] Alpine Dockerfile：新增 `ARG APK_INDEX_DIGEST=0`，并 `echo` 进装包层。
 - [X] Chromium Dockerfile：`CACHE_BUST` 改名为 `APK_INDEX_DIGEST`，`echo` 文本同步。
-- [X] 四个构建脚本：加 `resolve_apk_index_digest()`，构建前解析索引。
-- [X] 四个构建脚本：把 `docker buildx build` 包成 `build_image()`。
-- [X] 四个构建脚本：加 `--cache-to/--cache-from type=registry,ref=<镜像>:buildcache,mode=min`。
-- [X] 四个构建脚本：加 `CACHE=on/off` 开关、缓存存在性探测、失败去掉缓存重试。
-- [X] 四个构建脚本：解析失败自动降级为 `CACHE=off`。
+- [X] 六个构建脚本（三个镜像 × 两侧）：加 `resolve_apk_index_digest()`，构建前解析索引。
+- [X] 六个构建脚本：把 `docker buildx build` 包成 `build_image()`。
+- [X] 六个构建脚本：加 `--cache-to/--cache-from type=registry,ref=<镜像>:buildcache,mode=min`（GitHub 侧 ref 再拼 `-<arch>`）。
+- [X] 六个构建脚本：加 `CACHE=on/off` 开关、缓存存在性探测、失败去掉缓存重试。
+- [X] 六个构建脚本：解析失败自动降级为 `CACHE=off`。
 - [X] Alpine 构建加 `--pull`，确保基础镜像 digest 刷新。
 - [X] annotation 加 `apk_index_digest` / `cache`（Chromium 加 `chromium_` 前缀）。
 - [X] 每个镜像用自己的 cache ref，不共用。
+- [X] GitHub 侧两个原生 Runner 并行构建单架构，缓存 ref 再按架构拆成 `<镜像>:buildcache-<arch>`。
 - [X] 跑格式化与 lint（`shfmt -i 2 -ci -bn -s -ln bash` + `shellcheck -s sh -S warning`）。
 
 ## 怎么验证
@@ -276,7 +279,10 @@ CACHE=off source ./build.sh
 |-------------------------------------------------------------------------|----------------------------------------------------------------|
 | `.cnb/docker/Dockerfile.alpine`、`.github/docker/Dockerfile.alpine`     | `LABEL` 后移、`ARG APK_INDEX_DIGEST`、装包层 `echo`            |
 | `.cnb/docker/Dockerfile.chromium`、`.github/docker/Dockerfile.chromium` | `APK_INDEX_DIGEST` 替换 `CACHE_BUST`、装包层 `echo`            |
+| `.cnb/docker/Dockerfile.firefox`、`.github/docker/Dockerfile.firefox`   | 装包层 `echo` `APK_INDEX_DIGEST`                               |
 | `.cnb/scripts/build-alpine.sh`、`.github/scripts/build-alpine.sh`       | `resolve_apk_index_digest`、`build_image`、`CACHE`、annotation |
 | `.cnb/scripts/build-chromium.sh`、`.github/scripts/build-chromium.sh`   | 同上（Chromium 侧解析基座 digest 引用）                        |
+| `.cnb/scripts/build-firefox.sh`、`.github/scripts/build-firefox.sh`     | 同上（Firefox 侧解析基座 digest 引用）                         |
 | [alpine/build.md](alpine/build.md)                                      | Alpine 构建流程与缓存章节                                      |
 | [chromium/build.md](chromium/build.md)                                  | Chromium 构建流程与缓存章节                                    |
+| [firefox/build.md](firefox/build.md)                                    | Firefox 构建流程与缓存章节                                     |

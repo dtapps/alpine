@@ -117,15 +117,15 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ## buildx 常用参数与缓存
 
-| 参数                              | 作用                 | 本仓库用法                                                  |
-|-----------------------------------|----------------------|-------------------------------------------------------------|
-| `-f`                              | 指定 Dockerfile      | `.cnb/docker/Dockerfile.firefox`                            |
-| `--platform`                      | 目标平台             | 一次构建同时给 `linux/amd64,linux/arm64`                    |
-| `--build-arg`                     | 传构建参数           | `ALPINE_VERSION` / `FIREFOX_BASE_*` / `APK_INDEX_DIGEST` 等 |
-| `--push`                          | 构建完直接推送       | 每次构建一次                                                |
-| `--pull`                          | 强制刷新基础镜像     | 全部带上，否则可能用 builder 里旧标签对应的基座层           |
-| `--provenance=false --sbom=false` | 关闭默认 attestation | 让 manifest list 只剩每个架构一个条目，digest 好对          |
-| `--cache-from` / `--cache-to`     | 跨流水线层缓存       | 两侧都用 `type=registry,ref=<镜像>:buildcache,mode=min`     |
+| 参数                              | 作用                 | 本仓库用法                                                                              |
+|-----------------------------------|----------------------|-----------------------------------------------------------------------------------------|
+| `-f`                              | 指定 Dockerfile      | `.cnb/docker/Dockerfile.firefox`                                                        |
+| `--platform`                      | 目标平台             | 一次构建同时给 `linux/amd64,linux/arm64`                                                |
+| `--build-arg`                     | 传构建参数           | `ALPINE_VERSION` / `FIREFOX_BASE_*` / `APK_INDEX_DIGEST` 等                             |
+| `--push`                          | 构建完直接推送       | 每次构建一次                                                                            |
+| `--pull`                          | 强制刷新基础镜像     | 全部带上，否则可能用 builder 里旧标签对应的基座层                                       |
+| `--provenance=false --sbom=false` | 关闭默认 attestation | 让 manifest list 只剩每个架构一个条目，digest 好对                                      |
+| `--cache-from` / `--cache-to`     | 跨流水线层缓存       | CNB 用 `<镜像>:buildcache`；GitHub 按架构用 `<镜像>:buildcache-<arch>`（均 `mode=min`） |
 
 缓存的两条规律，第二个是本仓库特有的坑：
 
@@ -133,7 +133,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 - **跨轮次缓存必须能被击穿**。启用缓存后，如果 Dockerfile 一个字都没改，装包层会一直命中缓存——上游 firefox 出了补丁也进不来。解法不是按天传日期，而是把 APK 仓库索引做成指纹：构建前在基座容器里 `apk update`，对 `APKINDEX.*` 求 `sha256`，作为 `--build-arg APK_INDEX_DIGEST` 传进去，并在装包层 `echo` 出来。索引不变 → 整层命中；任何包升级 → 索引变 → 整层重跑。
 
 ```bash
-# 两侧共用的缓存参数（把 IMAGE 换成自己的仓库）
+# CNB 侧一次出两个架构；GitHub 侧每个原生 Runner 只构建一个架构，ref 拼 -<arch>
 docker buildx build --platform linux/amd64,linux/arm64 \
   --cache-to "type=registry,ref=${IMAGE}:buildcache,mode=min" \
   --cache-from "type=registry,ref=${IMAGE}:buildcache" \
@@ -141,7 +141,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -f .cnb/docker/Dockerfile.firefox -t "${IMAGE}:<alpine 版本>" --push .
 ```
 
-- 第一次构建时 `<镜像>:buildcache` 还不存在，脚本会先 `imagetools inspect` 探测，不存在就只写不读。
+- 第一次构建时缓存 ref 还不存在，脚本会先 `imagetools inspect` 探测，不存在就只写不读。
 - 解析索引失败时脚本自动把本次降级成 `CACHE=off`（`--no-cache` 全量重建），不会带着空键读旧缓存。
 - 带缓存的构建失败时（个别 registry 不接受缓存清单），脚本去掉缓存重试一次。
 - 首次构建慢是常态：`firefox` 在 3.25 上有 51 个直接依赖、安装后 265.4 MiB，下载与解包占掉大部分时间。换 `ALPINE_VERSION` 会连同基座 digest 一起变，从 `FROM` 开始全量失效，等于重新装一遍。
@@ -168,7 +168,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 5. **解析基座**：按 `version` 映射到本仓库的基座标签（`latest` → `<仓库 slug>:latest`，否则 `<仓库 slug>:<version>`），启动一个容器读 `/etc/alpine-release` 得到实际版本（如 `3.25.1`），再确认 `<仓库 slug>:3.25.1` 存在并取它的 index digest。取不到就 `die`，不会退回官方 `alpine`——这是 Firefox 构建对 build-alpine 产物的硬依赖。之后把 digest 同时传进 `FIREFOX_BASE_IMAGE`（真正给 `FROM` 用）和 `FIREFOX_BASE_DIGEST`（给 OCI 标签）。
 
-6. **公共构建参数**：`--pull`、attestation 开关（老版本 buildx 不认 `--provenance` 时自动跳过）、`ALPINE_VERSION`、三个 `FIREFOX_BASE_*`、`APK_INDEX_DIGEST`、`BUILD_DATE`、`BUILD_REVISION`。两侧都读写自己的 `<镜像>:buildcache`；`APK_INDEX_DIGEST` 在基座 digest 解析之后算，索引解析失败会把本次降级成 `CACHE=off`。
+6. **公共构建参数**：`--pull`、attestation 开关（老版本 buildx 不认 `--provenance` 时自动跳过）、`ALPINE_VERSION`、三个 `FIREFOX_BASE_*`、`APK_INDEX_DIGEST`、`BUILD_DATE`、`BUILD_REVISION`。缓存 ref：CNB 读写 `<镜像>:buildcache`，GitHub 按架构读写 `<镜像>:buildcache-<arch>`；`APK_INDEX_DIGEST` 在基座 digest 解析之后算，索引解析失败会把本次降级成 `CACHE=off`。
 
 7. **一次多架构构建**：只构建一个中性镜像，恒定推 `<alpine 版本>`（脚本从基座解析出来的实际版本，不是入参）。
 

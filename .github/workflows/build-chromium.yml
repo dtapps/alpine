@@ -12,22 +12,27 @@
 #   基座：本仓库构建的 Alpine 基础镜像（ghcr.io/<owner>/<repo>），由
 #         build-alpine workflow 产出；定时任务排在它之后 1 小时（00:05 UTC → 01:05 UTC）。
 #         基座不存在时构建直接失败，不会退回官方 alpine。
+#
+#   构建：两个原生 Runner 并行，各构建一个架构（不用 QEMU 跨架构）：
+#         · ubuntu-26.04     → linux/amd64
+#         · ubuntu-26.04-arm → linux/arm64
+#         两者推 <版本>-linux-<arch> 后，merge job 合并成多架构清单。
+#
 #   触发：schedule（每天跟上游）/ workflow_dispatch
 #         只有这两条：不在 push / pull_request 上自动构建。
 #
 # 与 CNB 版的差异（复制之后各自演进）：
 #   1. 定时任务 01:05 UTC（GitHub cron 只认 UTC）；
-#   2. 构建器与 QEMU 由 workflow 现装；chromium 的闭包很大，先释放磁盘；
-#   3. 层缓存用 registry 缓存（type=registry，<镜像>:buildcache），与 CNB 侧同构；
-#   4. arm64 走 QEMU 模拟，多架构一次要几十分钟，超时给到 120 分钟；
-#   5. 元数据写 .github/annotation.json，供 Step Summary / artifact 使用。
+#   2. 两个原生 Runner 各建一个架构，merge job 合并清单、冒烟、提升标签；
+#      chromium 的闭包很大，构建前先释放磁盘；
+#   3. 层缓存用 registry 缓存（type=registry，<镜像>:buildcache-<arch>）；
+#   4. 元数据写 .github/annotation-chromium.json，供 Step Summary / artifact 使用。
 #
 # 标签契约与 CNB 完全一致，详见 docs/github.md 与
 # docs/chromium/images-and-tags.md。
 # ===================================================================
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
-# https://github.com/docker/setup-qemu-action
 # https://github.com/docker/setup-buildx-action
 # https://github.com/actions/upload-artifact
 name: build-chromium
@@ -72,37 +77,33 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    name: build (${{ matrix.arch }})
+    strategy:
+      # 一个架构失败不取消另一个：两边都跑完才便于对比日志
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     steps:
       - name: 检出源码
         uses: actions/checkout@v7
 
-      - name: 释放磁盘空间
+      - name: 准备 Runner
         # runner 临时盘约 14 GiB：删掉无关的预装 SDK，避免构建期 no space left on device。
-        # 并发删除预装 SDK：串行会把四个目录的 unlink 耗时相加，这里只等最慢的一个。
-        run: |
-          sudo rm -rf /usr/share/dotnet & p1=$!
-          sudo rm -rf /usr/local/lib/android & p2=$!
-          sudo rm -rf /opt/ghc & p3=$!
-          sudo rm -rf /opt/hostedtoolcache/CodeQL & p4=$!
-          rc=0
-          for pid in "$p1" "$p2" "$p3" "$p4"; do
-            wait "$pid" || rc=1
-          done
-          [ "$rc" -eq 0 ] || exit 1
-          df -h /
-
-      - name: 安装 QEMU（跨架构构建 arm64）
-        uses: docker/setup-qemu-action@v4
-        with:
-          platforms: arm64
+        # amd64 / arm64 与三个镜像共用 prepare.sh。
+        run: sh .github/scripts/prepare.sh
 
       - name: 初始化 buildx
+        # docker-container driver 才能推送 manifest list；
+        # 原生 Runner 只构建本机架构，不需要 QEMU。
         uses: docker/setup-buildx-action@v4
 
-      - name: 构建并推送多架构镜像
-        id: build
+      - name: 构建并推送单架构镜像（原生 ${{ matrix.arch }}）
         # 镜像名、revision、source 等由脚本从 Actions 内置变量派生，不必在这里拼：
         #   IMAGE         ← ghcr.io + GITHUB_REPOSITORY（小写）+ /chromium
         #   REGISTRY_USER ← GITHUB_ACTOR
@@ -113,6 +114,31 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           version: ${{ inputs.version }}
           expected_chromium_major: ${{ inputs.expected_chromium_major }}
+          STAGE: build
+          ARCH: ${{ matrix.arch }}
+        # 必须 source：脚本内部的 export、trap 与退出码都留在当前 shell
+        run: |
+          source .github/scripts/build-chromium.sh
+
+  merge:
+    name: merge
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v7
+
+      - name: 初始化 buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 合并多架构清单、冒烟并提升标签
+        # version 与 build 阶段一致，用来解析同一个 <alpine 版本> 标签。
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ inputs.version }}
+          expected_chromium_major: ${{ inputs.expected_chromium_major }}
+          STAGE: merge
         # 必须 source：脚本内部的 export、trap 与退出码都留在当前 shell
         run: |
           source .github/scripts/build-chromium.sh
@@ -140,4 +166,3 @@ jobs:
           path: .github/annotation-chromium.json
           if-no-files-found: warn
           retention-days: 30
-

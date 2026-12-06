@@ -54,22 +54,22 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ## buildx 常用参数与缓存取舍
 
-| 参数           | 作用             | 本仓库用法                              |
-|----------------|------------------|-----------------------------------------|
-| `-f`           | 指定 Dockerfile  | `.cnb/docker/Dockerfile.alpine`         |
-| `--platform`   | 目标平台         | 一次构建两个平台                        |
-| `--build-arg`  | 传构建参数       | `ALPINE_VERSION` + 六个元数据/缓存参数  |
-| `--push`       | 构建完直接推送   | CI 唯一的落地方式                       |
-| `--cache-from` | 读 registry 缓存 | `<镜像>:buildcache`，存在时才传         |
-| `--cache-to`   | 写 registry 缓存 | `<镜像>:buildcache,mode=min`            |
-| `--provenance` | 附加证明清单     | `mode=min`，压掉多余的 attestation 条目 |
-| `--sbom`       | 附加 SBOM 清单   | `false`，同上                           |
+| 参数           | 作用             | 本仓库用法                                                       |
+|----------------|------------------|------------------------------------------------------------------|
+| `-f`           | 指定 Dockerfile  | `.cnb/docker/Dockerfile.alpine`                                  |
+| `--platform`   | 目标平台         | 一次构建两个平台                                                 |
+| `--build-arg`  | 传构建参数       | `ALPINE_VERSION` + 六个元数据/缓存参数                           |
+| `--push`       | 构建完直接推送   | CI 唯一的落地方式                                                |
+| `--cache-from` | 读 registry 缓存 | `<镜像>:buildcache`（GitHub 为 `buildcache-<arch>`），存在时才传 |
+| `--cache-to`   | 写 registry 缓存 | `<镜像>:buildcache,mode=min`（GitHub 同上按架构）                |
+| `--provenance` | 附加证明清单     | `mode=min`，压掉多余的 attestation 条目                          |
+| `--sbom`       | 附加 SBOM 清单   | `false`，同上                                                    |
 
 ### 缓存与索引指纹
 
 - 同一个 builder 内的 BuildKit 层缓存自动复用，这是本地反复构建同一条命令很快的原因。
 - 缓存键由「本层指令 + 上层内容 + build-arg」算出，所以 Dockerfile 的段落顺序直接决定复用率：换源、装包、写时区、清理压在同一层里，改包列表必然重建这一整层。
-- **CI 使用 registry 缓存**：每个镜像写自己的 `<镜像>:buildcache`（`mode=min`），构建前先 `imagetools inspect` 探测它是否存在，存在才加 `--cache-from`。第一次构建只写不读。
+- **CI 使用 registry 缓存**：每个镜像写自己的 `<镜像>:buildcache`（`mode=min`；GitHub 侧两个原生 Runner 并行构建单架构，ref 按架构拆成 `<镜像>:buildcache-<arch>`），构建前先 `imagetools inspect` 探测它是否存在，存在才加 `--cache-from`。第一次构建只写不读。
 - **缓存失效靠 APK 索引指纹，而不是日期**：脚本在基座容器里 `apk update`，对 `/var/cache/apk/APKINDEX.*` 求 `sha256`，作为 `--build-arg APK_INDEX_DIGEST` 传进来；Dockerfile 里 `echo "apk-index: ${APK_INDEX_DIGEST}"` 把它写进装包层的命令文本。索引不变 → 整层命中；任何包升级 → 整层重跑。因此「每天重建 = 刷新依赖」仍然成立，但没变化时不会白装一遍。
 - 解析失败时脚本自动把本次降级成 `CACHE=off`（`--no-cache` 全量重建），不会带着空键去读可能过期的缓存。手动回滚也用它：`CACHE=off`。
 - 带缓存的构建如果失败（个别 registry 不接受 buildx 缓存清单），脚本会去掉缓存重试一次，避免当天的构建白跑。
@@ -158,7 +158,7 @@ docker buildx build -t "${IMAGE}:${STAMP}" --platform linux/amd64,linux/arm64 \
   --provenance=mode=min --sbom=false -f "${DOCKERFILE}" --push .
 ```
 
-一次构建两个平台，而不是「多架构 + 两次单平台」三次构建：arm64 那次在 amd64 runner 上要靠 QEMU 模拟重跑一遍 `apk add`，是三次构建里最贵的一次，而它产出的内容与多架构构建里的 arm64 条目本来就一样。`--cache-from` 只在 `<镜像>:buildcache` 已存在时才传（脚本先 `imagetools inspect` 探测），第一次构建只写不读。
+一次构建两个平台，而不是「多架构 + 两次单平台」三次构建：arm64 那次在 amd64 runner 上要靠 QEMU 模拟重跑一遍 `apk add`，是三次构建里最贵的一次，而它产出的内容与多架构构建里的 arm64 条目本来就一样。`--cache-from` 只在 `<镜像>:buildcache` 已存在时才传（脚本先 `imagetools inspect` 探测），第一次构建只写不读。GitHub 侧改用两个原生 Runner 各建单架构（不用 QEMU），再由 merge job 合并清单，见 [github.md](../github.md#构建方式两个原生-runner--merge)。
 
 注意 `ALPINE_VERSION` 传的是 `ALPINE_REF`（可能是 `latest`、`3.25`，也可能是 `3.25.1@sha256:...` 原样），不是解析后的 `ALPINE_REAL`：`FROM` 要的是「用户想用的那个引用」，位级复现靠的正是把带 digest 的引用原样传进去；解析出来的值只用于标签与 label。
 

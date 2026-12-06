@@ -48,7 +48,7 @@
     --build-arg BASE_IMAGE=docker.cnb.cool/dtapp/alpine/chromium:latest \
     -t my-chromium:headless .
   ```
-- **`buildcache` 是缓存清单，不是镜像标签**：两侧都写自己的 `<镜像>:buildcache`，供下一次构建命中。装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`。
+- **`buildcache` 是缓存清单，不是镜像标签**：CNB 写 `<镜像>:buildcache`，GitHub 按架构写 `<镜像>:buildcache-<arch>`，供下一次构建命中。装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`。
 - 默认镜像仍然**不含任何 CJK 字形**：`font-freefont` 实测 12 个 `.otf` 的 cmap 里汉字/假名/谚文码位为 0。要中文必须自行构建 `WITH_CJK=1`，或在派生镜像里 `apk add font-noto-cjk`。
 
 ### 旧标签怎么迁移
