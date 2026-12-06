@@ -6,21 +6,22 @@
 #   本仓库自测用相对路径（先 actions/checkout）：
 #     uses: ./
 #
-#   两个镜像，由 image 输入选择（镜像由本仓库 CI 产出并推送）：
+#   三个镜像，由 image 输入选择（镜像由本仓库 CI 产出并推送）：
 #     alpine    → 根镜像：Alpine 基础镜像（apk / curl / drill / git / jq / nc / wget）
 #     chromium  → 子路径 /chromium：Alpine + Chromium 无头浏览器
+#     firefox   → 子路径 /firefox：Alpine + Firefox 无头浏览器
 #
 #   分层契约（不要破坏）：
-#     · 镜像负责「环境」：apk 包、时区、Chromium 与字体（见 .github/docker/）
+#     · 镜像负责「环境」：apk 包、时区、浏览器与字体（见 .github/docker/）
 #     · 本 action 只负责「编排」：选镜像、挂工作区、拼 docker run、传环境、传产物
 #       不安装依赖、不改软件源、也不构建镜像（镜像是本仓库流水线的产物）
 #
 #   边界（调用方职责）：
 #     · 只有 Linux runner 能跑 linux 容器（macOS 没有 Docker）
 #     · 公开镜像不需要登录；私有 registry 请先 docker login 并给 job 加 permissions
-#     · 无头 Chromium 的运行参数刻意不内置（镜像同样不内置）：用 env 传
-#       CHROMIUM_USER_FLAGS，例如 "--headless --no-sandbox --disable-dev-shm-usage"；
-#       root 下不加 --no-sandbox 会直接报错
+#     · 无头浏览器的运行参数刻意不内置（镜像同样不内置）：
+#       Chromium 用 env 传 CHROMIUM_USER_FLAGS，例如 "--headless --no-sandbox --disable-dev-shm-usage"，
+#       root 下不加 --no-sandbox 会直接报错；Firefox 直接传 --headless，不需要 --no-sandbox
 #     · image-tag 用 tag 或 digest：latest / <major.minor> 会随标签提升漂移，
 #       要严格复现就传 digest
 #     · bin-dir 非空才上传 artifact；该目录没有文件时按 if-no-files-found 报错
@@ -29,7 +30,7 @@
 # https://github.com/actions/upload-artifact
 
 name: 'alpine-run'
-description: '在 dtapps/alpine 发布的 Alpine 基础镜像或 Chromium 无头浏览器镜像里执行命令，挂载工作区，可选把产物上传为 artifact'
+description: '在 dtapps/alpine 发布的 Alpine 基础镜像、Chromium 或 Firefox 无头浏览器镜像里执行命令，挂载工作区，可选把产物上传为 artifact'
 author: 'dtapps'
 
 # Marketplace 列表展示用的图标与颜色（Feather 图标名 + 官方枚举色）
@@ -39,7 +40,7 @@ branding:
 
 inputs:
   image:
-    description: '镜像选择：alpine（Alpine 基础镜像，根路径）| chromium（无头浏览器，子路径 /chromium）'
+    description: '镜像选择：alpine（Alpine 基础镜像，根路径）| chromium（Chromium 无头浏览器，子路径 /chromium）| firefox（Firefox 无头浏览器，子路径 /firefox）'
     required: false
     default: 'alpine'
   image-tag:
@@ -47,7 +48,7 @@ inputs:
     required: false
     default: 'latest'
   image-registry:
-    description: '镜像仓库根命名空间；image 为 chromium 时拼 /chromium'
+    description: '镜像仓库根命名空间；image 为 chromium / firefox 时分别拼 /chromium、/firefox'
     required: false
     default: 'ghcr.io/dtapps/alpine'
   working-directory:
@@ -62,7 +63,7 @@ inputs:
     required: false
     default: '/bin/sh -c'
   env:
-    description: '额外传入容器的环境变量（多行 KEY=VALUE，每行一个），如 CHROMIUM_USER_FLAGS'
+    description: '额外传入容器的环境变量（多行 KEY=VALUE，每行一个），如 CHROMIUM_USER_FLAGS、MOZ_HEADLESS'
     required: false
     default: ''
   bin-dir:
@@ -95,8 +96,9 @@ runs:
         case "${IMAGE}" in
           alpine)   image_repo="${IMAGE_REGISTRY%/}" ;;
           chromium) image_repo="${IMAGE_REGISTRY%/}/chromium" ;;
+          firefox)  image_repo="${IMAGE_REGISTRY%/}/firefox" ;;
           *)
-            echo "::error::image 只接受 alpine / chromium，收到：${IMAGE}"
+            echo "::error::image 只接受 alpine / chromium / firefox，收到：${IMAGE}"
             exit 1
             ;;
         esac

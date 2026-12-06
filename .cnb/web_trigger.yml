@@ -36,6 +36,27 @@ branch:
             required: false
             type: input
             default: ''
+      - name: 打包 Firefox 镜像（多架构 amd64 + arm64）
+        description: 构建并推送 Firefox 镜像（Alpine 版本：${version}，amd64 / arm64 多架构）到制品库
+        event: web_trigger_build_firefox # 触发的 CI 事件名
+        permissions:
+          roles:
+            - owner
+            - master
+            - developer
+        inputs:
+          version:
+            name: Alpine 版本
+            description: 选填。留空 = 跟随基座 latest；也可填 Alpine 版本 3.25 / 3.25.1（不是 Firefox 版本）。产物标签用解析出的实际版本
+            required: false
+            type: input
+            default: ''
+          expected_firefox_major:
+            name: Firefox 主版本断言
+            description: 选填。Firefox 主版本断言：留空 = 不校验，跟随上游最新；填 161 表示确认上游升级；填 any 跳过断言。注意不能指定安装某个旧版 Firefox（Alpine 仓库只保留当前版本）
+            required: false
+            type: input
+            default: ''
       - name: 生成 Code Wiki
         description: 重新分析仓库并生成 Code Wiki 文档
         event: web_trigger_codewiki # 触发的 CI 事件名

@@ -3,9 +3,9 @@
 # 构建记录 Issue（CNB 专用）：每个镜像一条 Issue，构建完成后更新正文，
 # 版本号 / 软件包版本变化时追加一条评论；周一额外发周总结、每月 1 号额外发月总结。
 #
-# 为什么每个镜像一条、而不是每天一条：本仓库只有两个镜像（alpine / chromium），
-# 两条常驻 Issue 就能装下全部历史（评论按时间倒序），Issue 列表不会每天多出
-# 两条；版本没变的日子也不发「无变化」评论。
+# 为什么每个镜像一条、而不是每天一条：本仓库只有三个镜像（alpine / chromium / firefox），
+# 三条常驻 Issue 就能装下全部历史（评论按时间倒序），Issue 列表不会每天多出
+# 三条；版本没变的日子也不发「无变化」评论。
 #
 # 上一次状态记在评论开头的单行标记里（评论发出后删不掉，重跑也能读回来）：
 #   <!-- build-announce-state:alpine_version=3.25.1;apk_versions=busybox=1.37.0-r19 ... -->
@@ -21,10 +21,10 @@
 # 合并成一条，避免同一天发两遍。
 #
 # 用法（build-*.yml 的最后一个 stage 调用）：
-#   sh .cnb/scripts/announce-build.sh <alpine|chromium>
+#   sh .cnb/scripts/announce-build.sh <alpine|chromium|firefox>
 #
 # 依赖：cnbcool/cnb-cli 镜像里的 cnb 命令、CNB 注入的 CNB_TOKEN / CNB_REPO_SLUG，
-#       以及构建阶段写出的 .cnb/annotation[-chromium].json（stage 共享工作区）。
+#       以及构建阶段写出的 .cnb/annotation[-chromium|-firefox].json（stage 共享工作区）。
 #
 # 失败只告警不退出：公告是附加动作，不能把已经成功的镜像构建标红。
 # ===================================================================
@@ -67,7 +67,19 @@ case "$variant" in
     SIZE_ARM64_KEY="chromium_image_size_arm64"
     BUILT_AT_KEY="chromium_built_at"
     ;;
-  *) skip "用法: sh .cnb/scripts/announce-build.sh <alpine|chromium>" ;;
+  firefox)
+    ANNOTATION_FILE=".cnb/annotation-firefox.json"
+    TITLE="[镜像] firefox 构建记录"
+    IMAGE_SUFFIX="/firefox"
+    SCALAR_KEYS="firefox_version firefox_image_version"
+    PACKAGE_KEY="firefox_apk_versions"
+    DIGEST_KEY="firefox_image_digest"
+    DIGEST_SHORT_KEY="firefox_image_digest_short"
+    SIZE_KEY="firefox_image_size"
+    SIZE_ARM64_KEY="firefox_image_size_arm64"
+    BUILT_AT_KEY="firefox_built_at"
+    ;;
+  *) skip "用法: sh .cnb/scripts/announce-build.sh <alpine|chromium|firefox>" ;;
 esac
 
 REPO="${CNB_REPO_SLUG:-${CNB_REPO_SLUG_LOWERCASE:-}}"
@@ -114,8 +126,11 @@ label_for() {
     alpine_version) printf 'Alpine' ;;
     chromium_version) printf 'Chromium' ;;
     chromium_image_version) printf 'Alpine（基座）' ;;
+    firefox_version) printf 'Firefox' ;;
+    firefox_image_version) printf 'Alpine（基座）' ;;
     apk_versions) printf '已装软件包' ;;
     chromium_apk_versions) printf '关键软件包' ;;
+    firefox_apk_versions) printf '关键软件包' ;;
     *) printf '%s' "$1" ;;
   esac
 }

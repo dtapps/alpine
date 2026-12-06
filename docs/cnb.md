@@ -1,6 +1,6 @@
 # CNB 流水线（平台层）
 
-> 和 [GitHub Actions 与 GHCR](github.md) 对称的一篇：讲 CNB 侧怎么触发、镜像地址从哪来、元数据怎么落地、与 GitHub 侧差在哪。镜像自己的流水线细节（每个事件做什么、插件参数、冒烟断言）仍在 [Alpine CI 流水线](alpine/ci-pipeline.md) 与 [Chromium CI 流水线](chromium/ci-pipeline.md)。
+> 和 [GitHub Actions 与 GHCR](github.md) 对称的一篇：讲 CNB 侧怎么触发、镜像地址从哪来、元数据怎么落地、与 GitHub 侧差在哪。镜像自己的流水线细节（每个事件做什么、插件参数、冒烟断言）仍在 [Alpine CI 流水线](alpine/ci-pipeline.md)、[Chromium CI 流水线](chromium/ci-pipeline.md) 与 [Firefox CI 流水线](firefox/ci-pipeline.md)。
 
 ## 目录与职责
 
@@ -8,12 +8,13 @@
 |----------------------------------|----------------------------------------------------------------------------------|
 | `.cnb.yml`                       | `include` 列表                                                                   |
 | `.cnb/workflows/`                | 一个事件一组职责：构建、扫描、评审、文档生成、知识库                             |
-| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / headless）                              |
+| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / firefox / headless）                    |
 | `.cnb/scripts/`                  | CNB 侧的构建脚本（解析版本、派生标签、冒烟、写元数据）与构建公告脚本             |
 | `.cnb/scripts/announce-build.sh` | 构建记录 Issue：刷新正文、版本变化时评论并 @构建播报员，周一 / 1 号另发周/月总结 |
 | `.cnb/web_trigger.yml`           | 手动按钮、权限、输入项                                                           |
 | `.cnb/annotation.json`           | Alpine 基础镜像的元数据（`.gitignore` 已排除），由 annotation 插件读取           |
 | `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                      |
+| `.cnb/annotation-firefox.json`   | Firefox 镜像的元数据，同上                                                       |
 | `.cnb/security/`                 | 代码扫描配置                                                                     |
 
 GitHub 侧有一份对应的副本（`.github/`），两边不互相引用，见文末「两份副本的同步」。
@@ -35,6 +36,7 @@ CNB 在构建环境里注入了一组内置变量（[官方文档](https://docs.
 ```sh
 IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"          # Alpine 基础镜像
 IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium 镜像
+IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜像
 ```
 
 所以本篇、[README](../README.md) 与各分册里出现的 `docker.cnb.cool/dtapp/alpine` 只是**本仓库当前的实际值**，不是脚本里写死的常量。GitHub 侧同理：`ghcr.io` + `GITHUB_REPOSITORY`（转小写），见 [GitHub Actions 与 GHCR](github.md)。
@@ -45,8 +47,10 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 |----------------------------------------------------------|-------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `web_trigger_build_alpine`                               | `.cnb/workflows/build-alpine.yml`                                       | 解析基座版本 → 一次多架构 `buildx build --push` → 派生单平台标签 → 冒烟 → 提升 `latest` / `<minor>`                                   |
 | `web_trigger_build_chromium`                             | `.cnb/workflows/build-chromium.yml`                                     | 选本仓库基座标签并解析实际版本与 digest → 一次多架构构建 → 单平台标签 → 冒烟 + OCI 校验 → 提升 minor / latest，推到 `<repo>/chromium` |
+| `web_trigger_build_firefox`                              | `.cnb/workflows/build-firefox.yml`                                      | 同上，推 `<repo>/firefox`；冒烟为 `firefox --version` + 本地页面截图                                                                  |
 | `'crontab: 5 0 * * *'`                                   | `.cnb/workflows/build-alpine.yml` 的 `main`                             | 同 Alpine 手动构建；定时任务不传 `version`，走 Dockerfile 默认的 `alpine:latest`                                                      |
 | `'crontab: 5 1 * * *'`                                   | `.cnb/workflows/build-chromium.yml` 的 `main`                           | 同 Chromium 手动构建；排在 `00:05` 基座之后 1 小时，取当天基座 `latest`                                                               |
+| `'crontab: 5 2 * * *'`                                   | `.cnb/workflows/build-firefox.yml` 的 `main`                            | 同 Firefox 手动构建；排在 `00:05` 基座之后 2 小时，与 Chromium 错峰                                                                   |
 | `push`                                                   | `.cnb/workflows/{sca,knowledge-base}.yml`                               | SCA 报告、知识库索引；SCA 扫描结果会推企业微信 / 飞书 / 钉钉，见[扫描与评审结果的 IM 通知](#扫描与评审结果的-im-通知)                 |
 | `tag_push`                                               | `.cnb/workflows/knowledge-base.yml`                                     | 知识库索引                                                                                                                            |
 | `issue.open` / `close` / `reopen` / `update` / `comment` | `.cnb/workflows/knowledge-base.yml`                                     | 增量更新知识库（`knowledge:update`），让 Issue 的标题 / 正文 / 标签 / 评论同步进知识库，见下文[知识库](#知识库与-issue-同步)          |
@@ -55,7 +59,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/chromium" # Chromium �
 
 定时任务只在 `main` 顶层键下声明，所以只对默认分支生效；时间按 `Asia/Shanghai` 解释（cron 表达式里直接写北京时间）。定时任务与手动按钮写在同一份 `build-*.yml` 里，用单文件 YAML 锚点复用同一份 job 定义（CNB 的锚点不能跨 `include` 文件）。
 
-两条构建流水线的最后一个 stage 都调用 `.cnb/scripts/announce-build.sh`：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @构建播报员，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
+三条构建流水线的最后一个 stage 都调用 `.cnb/scripts/announce-build.sh <image>`：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @构建播报员，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
 
 ## 按钮、权限与输入
 

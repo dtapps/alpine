@@ -5,6 +5,7 @@
 include:
   - .cnb/workflows/build-alpine.yml
   - .cnb/workflows/build-chromium.yml
+  - .cnb/workflows/build-firefox.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/cnb-sechook.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/code-review.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/code-security-config.yml
