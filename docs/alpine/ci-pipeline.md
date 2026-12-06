@@ -13,24 +13,43 @@
 
 定时任务没有按钮输入，`version` 传不了，等价于留空：走 Dockerfile 默认的 `alpine:latest`。
 
-## 构建链路（12 段）
+## 三条 pipeline 与构建链路（脚本 0–11 段）
+
+同一个事件并行起三条 pipeline，`STAGE` / `ARCH` 决定每条跑到哪一段：
+
+| pipeline             | Runner              | env                      | 结束条件                               |
+|----------------------|---------------------|--------------------------|----------------------------------------|
+| `build-alpine-amd64` | `cnb:arch:amd64`    | `STAGE=build ARCH=amd64` | 推完 `-linux-amd64` 并 `cnb:resolve`   |
+| `build-alpine-arm64` | `cnb:arch:arm64:v8` | `STAGE=build ARCH=arm64` | 推完 `-linux-arm64` 并 `cnb:resolve`   |
+| `build-alpine-merge` | `cnb:arch:amd64`    | `STAGE=merge`            | 合并 index、冒烟、提升、写元数据后结束 |
 
 ```text
-0.  环境变量自检                 CNB_DOCKER_REGISTRY / CNB_REPO_SLUG_LOWERCASE / CNB_TOKEN* 缺一即失败
+0.  环境变量自检                 CNB_DOCKER_REGISTRY / CNB_REPO_SLUG_LOWERCASE / CNB_TOKEN* 缺一即失败（三条各自执行）
 1.  version 白名单校验           空|latest → 跟随 Dockerfile；也可 3.25 / 3.25.1 / 3.25.1@sha256:<64hex>
 2.  基座引用                     version 入参，或 Dockerfile 的 ARG ALPINE_VERSION（默认 latest）
-3.  解析基座版本与 digest         一次性容器读 /etc/alpine-release → ALPINE_REAL；imagetools 取 BASE_DIGEST
+3.  解析基座版本与 digest         一次性容器（按本 pipeline 的架构）读 /etc/alpine-release → ALPINE_REAL；imagetools 取 BASE_DIGEST
 4.  时间戳与标签                 STAMP=${ALPINE_REAL}（标签即 alpine 版本号）；MINOR=major.minor
 5.  登录                         docker login --password-stdin；trap 退出时删 ~/.docker/config.json
 6.  buildx 自检                  version / inspect 确认内置 builder 可用
-7.  一次多架构构建               --platform linux/amd64,linux/arm64 --push，只打 -t ${IMAGE}:${STAMP}
+
+STAGE=build（amd64 / arm64 各一条 pipeline）
+7.  原生单架构构建               --platform linux/${ARCH} --pull --push，只推 ${STAMP}-linux-${ARCH}
                                  build-arg：ALPINE_VERSION / IMAGE_VERSION / VCS_REF / BUILD_DATE / BASE_DIGEST / APK_INDEX_DIGEST
-                                 cache：type=registry,ref=${IMAGE}:buildcache,mode=min
-8.  单平台标签                   派生 ${STAMP}-linux-amd64 / -linux-arm64
+                                 cache：type=registry,ref=${IMAGE}:buildcache-${ARCH},mode=min
+                                 成功 → cnb:resolve key build-alpine-${ARCH}
+
+STAGE=merge（两个 cnb:await 等到 key 之后）
+8.  合并多架构清单               取两份单架构清单拼成 OCI index，直接 PUT /v2/<repo>/manifests/${STAMP}
 9.  冒烟测试                     pull 后 amd64 起容器跑六项断言
 10. 提升                         先 minor，再 latest，都指向 ${STAMP}
 11. 元数据                       取 index digest 与各平台层体积，写 .cnb/annotation.json
 ```
+
+三件事值得记住：
+
+- **没有 QEMU**：arm64 在 `cnb:arch:arm64:v8` 上原生构建，两条 build pipeline 并行，谁都不用等对方。
+- **单平台标签就是各自构建的产物**，多架构 `${STAMP}` 由 merge 把两份清单拼成一个 index（CNB 制品库不支持 `docker buildx imagetools create`，所以直接调 Registry API `PUT`，不复制任何层 blob）。merge 会重新解析一次基座版本；三条 pipeline 同时启动，正常情况下解析结果一致。
+- **任一架构失败都不会合出坏清单**：失败的 pipeline 不执行 `cnb:resolve`，merge 的两个 `cnb:await` 等不到 key，死锁检测会让 merge 直接失败，`latest` 不提升。
 
 第 3 段是关键：`latest` 只用于 `FROM`，写进标签的是读出来的 `/etc/alpine-release`（如 `3.25.1`）。解析失败直接退出，不会带着未知版本继续构建。
 
@@ -66,6 +85,7 @@
 |---------------------------|--------------------------------------------------------------------------|----------------------------|
 | 脚本报 version 非法       | 输入不是 latest / `3.25` / `3.25.1` / digest 形式（如 `v3.25`、`3.25/`） | 白名单校验的报错输出       |
 | 解析不到基座版本          | 一次性容器拉不到 `alpine:latest`，或 `/etc/alpine-release` 读不到        | 第 3 段的「无法解析」报错  |
+| merge 停在 `cnb:await`    | 某个架构的 build pipeline 失败（`resolve` 没执行），被死锁检测终止       | 先看失败的那条 build       |
 | 冒烟失败、`latest` 没更新 | 版本前缀、时区、源行数、命令缺失或 OCI 标签 `version` 不符               | 冒烟步骤的断言输出         |
 | 徽章显示 `unknown`        | 元数据解析失败（体积记 `-1`）或 digest 未取到                            | 日志里的「体积解析失败」行 |
 

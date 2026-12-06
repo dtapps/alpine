@@ -100,12 +100,18 @@ sh .cnb/scripts/build-firefox.sh       # 错误：状态随子进程消失
 
 ```yaml
 runner:
-  tags: cnb:arch:amd64
+  tags: cnb:arch:amd64 # 或 cnb:arch:arm64:v8
 services:
   - docker
 ```
 
-任务只落到带 `cnb:arch:amd64` 标签的 Runner；arm64 产物也在这台机器上产出，靠 `services: docker` 内置的多架构 buildx 跨架构构建。不要在脚本里 `docker buildx create --driver docker-container`：受限容器拉不起嵌套 buildkitd。
+CNB 的 `runner.tags` 只能配在 **Pipeline** 级（Stage / Job 不支持单独指定节点），所以原生双架构必须拆成三条并行 pipeline：
+
+- `build-<镜像>-amd64`（`cnb:arch:amd64`）与 `build-<镜像>-arm64`（`cnb:arch:arm64:v8`，cpus 上限 16）各构建本机架构，只推 `<版本>-linux-<arch>`，成功后 `type: cnb:resolve` 各自的 key；
+- `build-<镜像>-merge`（`cnb:arch:amd64`）用两个 `type: cnb:await` 等 key 就绪，再合并清单、冒烟、提升标签；
+- 任一架构构建失败时 resolve 不执行，await 的死锁检测会让 merge 直接失败，移动标签不会动。
+
+不要在脚本里 `docker buildx create --driver docker-container`：受限容器拉不起嵌套 buildkitd；`services: docker` 自带的 buildx 直接可用，单架构构建不需要 QEMU。
 
 ## stages 与 set-output
 
@@ -163,7 +169,7 @@ services:
 | builder | `docker/setup-buildx-action` 创建 docker-container driver                                                                         |
 | 磁盘    | 构建 job 先跑 `sh .github/scripts/prepare.sh` 释放预装 SDK                                                                        |
 | 缓存    | registry 缓存 `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                                                                     |
-| 元数据  | `.github/annotation-*.json` → Step Summary + artifact（保留 30 天）                                                               |
+| 元数据  | `.github/annotation-*.json` → Step Summary + artifact（保留 30 天）                                                              |
 
 GitHub 的 `cron` 只认 UTC：直接写 UTC 时间 `5 0` / `5 1` / `5 2`，不要按北京时间换算（写成 16/17/18 会在 UTC 下午才跑）。
 
@@ -178,16 +184,17 @@ GitHub 的 `cron` 只认 UTC：直接写 UTC 时间 `5 0` / `5 1` / `5 2`，不�
 
 ## 通用失败表
 
-| 症状                               | 常见原因                                                 | 先看哪里                           |
-|------------------------------------|----------------------------------------------------------|------------------------------------|
-| 点按钮没有流水线产生               | `event` 与 workflow 键不一致，或文件不在 `include` 里    | 按钮定义、`.cnb.yml`               |
-| 脚本报 version 非法                | 填了浏览器版本号或非 Alpine 版本号                       | 构建日志第一行                     |
-| `找不到基座 <仓库 slug>:<version>` | 基座标签不存在，或基座 manifest 还没推完                 | 先跑 build-alpine                  |
-| `FROM` 拉不到基础镜像              | 基座引用无效；本地可能 Docker Hub 没有该 tag             | 构建日志的 `FROM` 行               |
-| buildx bootstrap 失败              | 脚本里自建了 docker-container builder                    | buildx 自检段                      |
-| 单平台标签缺失                     | 某个架构清单 digest 取不到，或 attestation 没关          | 「取不到平台清单 digest」日志      |
-| 定时任务不生效                     | CNB 没挂在 `main`；GitHub 不是默认分支或仓库 60 天无提交 | workflow 的 `main` / `on.schedule` |
-| `latest` 没前进                    | 冒烟失败，脚本在提升前退出                               | 冒烟断言输出                       |
+| 症状                                  | 常见原因                                                           | 先看哪里                           |
+|---------------------------------------|--------------------------------------------------------------------|------------------------------------|
+| 点按钮没有流水线产生                  | `event` 与 workflow 键不一致，或文件不在 `include` 里              | 按钮定义、`.cnb.yml`               |
+| 脚本报 version 非法                   | 填了浏览器版本号或非 Alpine 版本号                                 | 构建日志第一行                     |
+| `找不到基座 <仓库 slug>:<version>`    | 基座标签不存在，或基座 manifest 还没推完                           | 先跑 build-alpine                  |
+| `FROM` 拉不到基础镜像                 | 基座引用无效；本地可能 Docker Hub 没有该 tag                       | 构建日志的 `FROM` 行               |
+| buildx bootstrap 失败                 | 脚本里自建了 docker-container builder                              | buildx 自检段                      |
+| 单平台标签缺失                        | 对应架构的 build pipeline 失败或没跑，merge 找不到 `-linux-<arch>` | 该架构 build pipeline 的日志       |
+| merge 停在「等待 amd64 / arm64 镜像」 | 对应架构没执行 `cnb:resolve`，死锁检测随后让 merge 失败            | 两个 build pipeline 日志           |
+| 定时任务不生效                        | CNB 没挂在 `main`；GitHub 不是默认分支或仓库 60 天无提交           | workflow 的 `main` / `on.schedule` |
+| `latest` 没前进                       | 冒烟失败，脚本在提升前退出                                         | 冒烟断言输出                       |
 
 ## 相关文档
 

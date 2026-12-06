@@ -224,7 +224,7 @@ FROM docker.cnb.cool/dtapp/alpine/firefox@sha256:0000000000000000000000000000000
 
 - `imagetools inspect` 对 `latest` 给出的是多架构 index 的 digest，按它拉取时 docker 会挑当前平台对应的清单，这是正确用法。
 - CI 发布的只是一个中性镜像；自行派生的 CJK 镜像不在这套标签里，digest 也不同，引用时别混用。
-- `<版本>-linux-<arch>` 这类单平台标签**直接指向该架构的镜像清单**（由脚本从 manifest list 派生），不再带 attestation。拿它统计体积可以直接对层求和，但**跨架构时仍然要用 `latest` 这类多架构标签**——单平台标签里只有那一个架构。
+- `<版本>-linux-<arch>` 这类单平台标签就是**该架构原生构建出来的镜像清单**（不用 QEMU，也不是从多架构 index 复制），不带 attestation。拿它统计体积可以直接对层求和，但**跨架构时仍然要用 `latest` 这类多架构标签**——单平台标签里只有那一个架构。
 
 ## 下一步读哪篇
 

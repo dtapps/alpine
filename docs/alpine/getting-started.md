@@ -8,7 +8,7 @@
 |----------|--------------------------------------------------------------------------------------------------|
 | 镜像地址 | `docker.cnb.cool/dtapp/alpine`                                                                   |
 | 基础     | 官方 `alpine:latest`（跟随上游 latest-stable，构建时解析成具体版本）                             |
-| 平台     | linux/amd64、linux/arm64（多架构 index + 派生的单平台标签）                                      |
+| 平台     | linux/amd64、linux/arm64（各架构原生构建出单平台标签，再合成多架构 index）                       |
 | 预装     | `ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`jq`、`netcat-openbsd`、`tzdata`、`wget` |
 | 时区     | `Asia/Shanghai`（`/etc/localtime`、`/etc/timezone`、`TZ` 三者配套）                              |
 | 用户     | root，未创建非 root 用户（生产镜像由下游自行降权）                                               |
@@ -36,7 +36,7 @@ docker pull --platform linux/arm64 docker.cnb.cool/dtapp/alpine:latest
 
 三条标签都会动：`latest` 与 `3.25` 在冒烟通过后被提升，`3.25.1` 这种版本标签每天被重建结果覆盖（上游还是同一个 patch 时）。所以**标签只说明「这条线现在指向什么」，不承诺内容不变**；要固定某一份产物，只能用 digest，见下文「按 digest 固定拉取」。版本标签的好处是可读：`3.25.1` 一眼看出吃的是哪个 alpine，不用去猜日期。
 
-标签只有三种：版本标签 `<alpine 版本>`（如 `3.25.1`）、滚动 `<major.minor>`（如 `3.25`）、`latest`；版本标签还有 `-linux-amd64` / `-linux-arm64` 两个派生形式。完整契约见 [镜像与标签](images-and-tags.md)。
+标签只有三种：版本标签 `<alpine 版本>`（如 `3.25.1`）、滚动 `<major.minor>`（如 `3.25`）、`latest`；版本标签还有 `-linux-amd64` / `-linux-arm64` 两个单平台形式。完整契约见 [镜像与标签](images-and-tags.md)。
 
 ## 运行容器
 
@@ -132,7 +132,7 @@ FROM docker.cnb.cool/dtapp/alpine@sha256:000000000000000000000000000000000000000
 
 - 所有标签都会移动，`3.25.1` 也不例外：上游没发新 patch 时，今天和明天的 `3.25.1` 指向两次不同的构建。digest 是唯一不动的坐标。
 - `imagetools inspect` 对 `latest` 给出的是多架构 index 的 digest，按它拉取时 docker 会挑当前平台对应的清单，这是正确用法；把它记下来，就是「今天这份」的凭据。
-- `3.25.1-linux-amd64` 这类单平台标签是从版本标签**派生**的（`imagetools create` 指向同一份 digest，不重新构建），同样每天被覆盖；它只包含那一个平台的镜像，在 arm64 上直接拿它当基座并不合适。派生标签只挂在版本标签上，没有 `latest-linux-amd64`。
+- `3.25.1-linux-amd64` 这类单平台标签是各架构**原生构建**后直接推的（不用 QEMU，也不从 index 派生），与多架构 `<版本>` 里对应条目是同一份 digest，同样每天被覆盖；它只包含那一个平台的镜像，在 arm64 上直接拿它当基座并不合适。单平台标签只挂在版本标签上，没有 `latest-linux-amd64`。
 - 想知道某个产物是基于哪一份 alpine 构建的，读镜像 label 里的 `org.opencontainers.image.base.digest`；commit 元数据里的 `base_digest` / `alpine_version` 是同一份信息的独立记录（见 [构建元数据](metadata-and-badges.md)）。
 
 ## 下一步读哪篇

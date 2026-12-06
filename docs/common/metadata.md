@@ -7,7 +7,8 @@
 ```text
 构建脚本
   ├─ 解析基座 / 记录基座 digest
-  ├─ 构建 + 派生单平台标签 + 冒烟 + 提升
+  ├─ 原生双架构构建（各推 `<版本>-linux-<arch>`）+ 合并清单
+  ├─ 冒烟 + 提升 `<major.minor>` / `latest`
   ├─ imagetools inspect 取 index digest
   ├─ 逐平台取镜像清单 --raw，求 layers + config 体积
   ├─ docker run 读 apk 数据库（按镜像取包版本）

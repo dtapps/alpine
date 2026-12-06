@@ -94,7 +94,7 @@ RUN sed -i 's@dl-cdn.alpinelinux.org@mirrors.cloud.tencent.com@g' /etc/apk/repos
 |-----------------------|---------------------------------------------------------------------------------------------------|
 | `sed` 只换主机名      | 保留基座自带的 `main` + `community` 两行；`chromium` 在 community，两行都不能少                   |
 | 不写源列表            | 版本路径与仓库结构由上游维护，本仓库不用抄一份、也不用跟着上游改                                  |
-| 主机名不匹配时跳过    | `sed` 不生效，文件保持官方源，构建仍能完成——国内构建变慢，但不会因为换源失败而中断                |
+| 主机名不匹配时跳过    | `sed` 不生效，文件保持官方源，构建仍能完成——国内构建变慢，但不会因为换源失败而中断              |
 | 不再单独 `apk update` | `apk add --no-cache` 自己会拉索引；源不可达会在装包层立刻报错，多一个 update 层只是多一次索引下载 |
 
 GitHub 侧没有这一段：官方源在境外最快，基座默认的 `repositories` 已经包含 `main` + `community`，`apk add chromium` 直接可用。
@@ -116,7 +116,7 @@ RUN echo "apk-index: ${APK_INDEX_DIGEST}" \
 
 | 包                | 作用                                                     | 在 chromium 闭包里？             |
 |-------------------|----------------------------------------------------------|----------------------------------|
-| `chromium`        | 无头浏览器本体                                           | —                                |
+| `chromium`        | 无头浏览器本体                                           | —                               |
 | `ca-certificates` | 根证书，HTTPS 必需                                       | 否                               |
 | `font-freefont`   | 拉丁/符号字体                                            | 否                               |
 | `fontconfig`      | 字体发现与匹配，`fc-list`/`fc-match`/`fc-cache` 都在这里 | 是（显式保留以表达「必需能力」） |
@@ -131,13 +131,13 @@ RUN echo "apk-index: ${APK_INDEX_DIGEST}" \
 
 ### 体积在哪里，为什么「清理」不是体积手段
 
-| 包                                | installed       | 从哪条链进来                                                            |
-|-----------------------------------|-----------------|-------------------------------------------------------------------------|
-| `chromium`                        | 313.6 MiB       | 本体                                                                    |
+| 包                                | installed       | 从哪条链进来                                                                 |
+|-----------------------------------|-----------------|------------------------------------------------------------------------------|
+| `chromium`                        | 313.6 MiB       | 本体                                                                         |
 | `llvm22-libs`                     | 182.1 MiB       | `chromium → pipewire-libs → libcamera → mesa-gles → mesa → llvm22-libs` |
-| `mesa`                            | 42.1 MiB        | 同上（软件 GL/llvmpipe）                                                |
-| `icu-data-full`                   | 31.6 MiB        | chromium 直接依赖                                                       |
-| `x265-libs` / `ffmpeg-libavcodec` | 20.4 / 19.4 MiB | `ffmpeg-libavformat`                                                    |
+| `mesa`                            | 42.1 MiB        | 同上（软件 GL/llvmpipe）                                                     |
+| `icu-data-full`                   | 31.6 MiB        | chromium 直接依赖                                                            |
+| `x265-libs` / `ffmpeg-libavcodec` | 20.4 / 19.4 MiB | `ffmpeg-libavformat`                                                         |
 
 `llvm` 那 182 MiB 是 `so:` 链带进来的，删了浏览器起不来。可剥离内容基本为零：locale 是独立包 `chromium-lang`（49.5 MiB，**默认不装**），文档是 `chromium-doc`（2 KB），调试符号是 `chromium-dbg`（277 MiB，不装）。所以本层末尾的 `rm -rf` 只是兜底，真正的体积控制在「装什么」，不在「清什么」。
 
@@ -230,12 +230,12 @@ LABEL org.opencontainers.image.title="alpine-chromium" \
 
 CI 只发布一个中性镜像，`Dockerfile` 里仍保留几个开关供本地或下游派生：
 
-| 目标                | 开关                           | 差异                                                                                          | 代价             |
-|---------------------|--------------------------------|-----------------------------------------------------------------------------------------------|------------------|
-| 带中文字体          | `WITH_CJK=1`                   | 多 `font-noto-cjk`                                                                            | +88.8 MiB        |
+| 目标                | 开关                           | 差异                                                                                          | 代价              |
+|---------------------|--------------------------------|-----------------------------------------------------------------------------------------------|-------------------|
+| 带中文字体          | `WITH_CJK=1`                   | 多 `font-noto-cjk`                                                                            | +88.8 MiB         |
 | 内置无头参数 + tini | 独立文件 `Dockerfile.headless` | `ENV CHROMIUM_USER_FLAGS` + `ENTRYPOINT ["/sbin/tini","--"]` + `CMD ["chromium","--version"]` | ≈0（共用基础层） |
-| 配 Selenium         | `WITH_CHROMEDRIVER=1`          | 多装 chromedriver                                                                             | +17.5～28.4 MiB  |
-| 要 WebGL / Canvas   | `WITH_SWIFTSHADER=1`           | 多装 `chromium-swiftshader`                                                                   | 约 5 MiB         |
+| 配 Selenium         | `WITH_CHROMEDRIVER=1`          | 多装 chromedriver                                                                             | +17.5～28.4 MiB   |
+| 要 WebGL / Canvas   | `WITH_SWIFTSHADER=1`           | 多装 `chromium-swiftshader`                                                                   | 约 5 MiB          |
 
 这些开关都不进 CI 的发布契约：`-cjk` 只是多装一个包，用构建参数就够；`-headless` 要改 `ENTRYPOINT`/`CMD`，而这两个指令无法用 `ARG` 条件化，所以单独一份很短的 Dockerfile，由下游 `FROM` 已发布的 chromium 镜像叠一层。
 

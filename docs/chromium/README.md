@@ -58,9 +58,9 @@ chromium:3.24.3-linux-arm64
 
 标签里的版本**不是入参**：脚本从基座容器里读 `/etc/alpine-release`，把 `dtapp/alpine:latest` 解析成 `3.24.3` 这种确定值。`version` 入参只决定选哪个基座标签（`latest` / `3.24` / `3.24.3`）。`latest` 与 minor 只在 `dtapp/alpine` 的同名标签已指向同一 digest 时提升，所以 Chromium 永远不会跑到基座前面。
 
-`-cjk` / `-headless` 不再发布；需要中文字体或内置无头参数时，用 `WITH_CJK=1` / `Dockerfile.headless` 自行派生。两个平台都用 registry 缓存（CNB `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`）：装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`，上游补丁照样进得来。旧标签的替代方案见 [镜像与标签](images-and-tags.md#旧标签怎么迁移)。
+`-cjk` / `-headless` 不再发布；需要中文字体或内置无头参数时，用 `WITH_CJK=1` / `Dockerfile.headless` 自行派生。两侧都按架构拆 registry 缓存（`<镜像>:buildcache-amd64` / `buildcache-arm64`）：装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`，上游补丁照样进得来。旧标签的替代方案见 [镜像与标签](images-and-tags.md#旧标签怎么迁移)。
 
-单平台标签由 `docker buildx imagetools create` 从同一份 manifest list 里取 digest 打出来，不是重新构建，digest 与多架构标签里的对应条目完全一致。详见 [镜像与标签](images-and-tags.md)。
+单平台标签是各架构在自己的原生 Runner 上构建出来的（不用 QEMU），多架构 `<alpine 版本>` 由 merge 把这两份清单拼成一个 OCI index（CNB 制品库不支持 `imagetools create`，所以直接调 Registry API），同一份内容不会重复构建。详见 [镜像与标签](images-and-tags.md)。
 
 ## 拉取与使用
 
@@ -144,7 +144,7 @@ USER chrome
   - `version` = 空 → 基座取 `dtapp/alpine:latest`（00:05 产出，当前是 3.24 分支）；
   - `expected_chromium_major` = 空 → 不校验，跟随上游。定时任务因此不会因为上游换主版本变红；想主动盯版本，手动触发时填 `expected_chromium_major=<新主版本>`（或确认可用后填 `any`）。
 
-单条流水线内用 `docker buildx` 一次构建 amd64 + arm64 并 `--push`，多架构 manifest list 由 buildx 直接产出；只构建一个中性镜像，单平台标签由 `imagetools create` 从清单里取 digest 打出，所以不存在「先构建、再等两条都完成、最后合并清单」的时序问题。
+同一个事件并行起三条 pipeline：amd64 与 arm64 各在自己的原生 Runner 上构建单架构镜像并推 `<alpine 版本>-linux-<arch>`（不用 QEMU），第三条 merge 用 `cnb:await` 等两个架构就绪后把两份清单拼成多架构 `<alpine 版本>`，冒烟通过才提升 minor / latest。所以不存在「一份内容被反复构建」的问题；任一架构失败时它的 `cnb:resolve` 不执行，merge 由死锁检测终止，`latest` 不提升。
 
 相关配置：
 

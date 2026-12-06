@@ -65,8 +65,8 @@ FROM ghcr.io/dtapps/alpine:latest
 │   └── Dockerfile.headless         # Chromium 的本地派生配方：默认无头参数 + tini（CI 不发布）
 ├── scripts/
 │   ├── build-alpine.sh             # Alpine 基础镜像构建
-│   ├── build-chromium.sh           # Chromium 镜像构建（一次多架构构建 + 5 标签）
-│   ├── build-firefox.sh            # Firefox 镜像构建（一次多架构构建 + 5 标签）
+│   ├── build-chromium.sh           # Chromium 镜像构建（原生双架构 + 合并清单 + 5 标签）
+│   ├── build-firefox.sh            # Firefox 镜像构建（原生双架构 + 合并清单 + 5 标签）
 │   └── announce-build.sh           # 构建记录 Issue：刷新版本、版本变化时评论并 @构建播报员、周/月总结
 ├── workflows/
 │   ├── build-alpine.yml            # Alpine 构建与推送（定时 + 手动按钮）

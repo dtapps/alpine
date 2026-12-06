@@ -1,6 +1,6 @@
 # 仓库架构
 
-> 本仓库同时维护三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`）、Chromium 镜像与 Firefox 镜像（`.cnb/docker/Dockerfile.firefox`）。Firefox 镜像**叠在本仓库构建的 Alpine 基础镜像上**，所以两条链路不是并列而是有依赖：基座先出，Firefox 再按 digest 引用。本篇只讲 Firefox 这一条：事件触发 → 解析基座 → buildx 多架构构建 → 推制品库 → 写 commit 元数据 → README 徽章展示。Alpine 基础镜像自身的文档在[上一级目录](../alpine/index.md)。
+> 本仓库同时维护三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`）、Chromium 镜像与 Firefox 镜像（`.cnb/docker/Dockerfile.firefox`）。Firefox 镜像**叠在本仓库构建的 Alpine 基础镜像上**，所以两条链路不是并列而是有依赖：基座先出，Firefox 再按 digest 引用。本篇只讲 Firefox 这一条：事件触发 → 解析基座 → 两个架构原生单架构构建 → 合并多架构清单 → 推制品库 → 写 commit 元数据 → README 徽章展示。Alpine 基础镜像自身的文档在[上一级目录](../alpine/index.md)。
 
 ## 全貌
 
@@ -18,10 +18,11 @@
 构建层（build-firefox.sh，被 source 执行）
   基座：选 <仓库 slug>:latest / :3.25 / :3.25.1 → 容器内读实际版本 → 钉该版本标签的 digest，取不到直接失败
   镜像内容：<基座>@<digest> + 装包段显式 6 个包（其余图形/渲染依赖由 firefox 的 so: 依赖自带）
-  docker login → buildx 自检 → 解析基座 → 一次多架构 buildx build --push
-    └─ 中性镜像 → manifest list：<alpine 版本>（amd64 + arm64）
-  再对每个架构：从同一 manifest list 派生单平台标签，不重建
-  冒烟与 OCI 基座标签校验通过后，才按基座对齐情况提升 <major.minor> / latest
+  docker login → buildx 自检 → 解析基座
+    ├─ build-firefox-amd64（STAGE=build ARCH=amd64）→ 原生构建并推 <alpine 版本>-linux-amd64
+    ├─ build-firefox-arm64（STAGE=build ARCH=arm64）→ 原生构建并推 <alpine 版本>-linux-arm64
+    └─ build-firefox-merge（STAGE=merge）→ cnb:await 两个 key → 合并成 <alpine 版本>
+        → amd64 冒烟 + OCI 基座标签校验 → 按基座对齐情况提升 <major.minor> / latest
          │
          ▼
 产物层
@@ -50,12 +51,12 @@
 
 | 事件                           | 来源                  | 做什么                                                                                         | 配置                                                             |
 |--------------------------------|-----------------------|------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| `web_trigger_build_firefox`    | 页面按钮              | 多架构构建、推送、冒烟、派生单平台标签、写元数据                                               | `web_trigger.yml` → `build-firefox.yml`                          |
+| `web_trigger_build_firefox`    | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                               | `web_trigger.yml` → `build-firefox.yml`                         |
 | `crontab: 5 2 * * *`           | 定时（Asia/Shanghai） | 同上，`version` 固定 `latest`                                                                  | `build-firefox.yml` 的 `main`                                    |
-| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                           |
-| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * *`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                         |
+| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                          |
+| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * *`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                        |
 | `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                                                                    | `codewiki.yml`                                                   |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                         | `web_trigger.yml` → `codewiki.yml`                               |
+| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                         | `web_trigger.yml` → `codewiki.yml`                              |
 | `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                                                       | `sca.yml`、`knowledge-base.yml`                                  |
 | `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验                                                                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml` |
 | `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁                                                   | `sca.yml`                                                        |
@@ -94,16 +95,18 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 
 ## 构建链路拆解
 
-一次流水线跑一遍 `build-firefox.sh`，只做**一次多架构构建**，单平台标签不再重新构建：
+同一个事件起三条 pipeline 并行跑 `build-firefox.sh`，`STAGE` 决定各自做什么：两条 `STAGE=build` 各原生构建一个架构，一条 `STAGE=merge` 等齐后合并：
 
-1. **中性镜像**：`--platform linux/amd64,linux/arm64 --push`，由 buildx 直接产出多架构 manifest list，标签 `<alpine 版本>`（脚本从基座解析出来的实际版本，不是入参）。不需要「先分别构建、再等待合并」的第三条流水线，也就不存在合并任务与竞态。
-2. **单平台标签**：对 `amd64` / `arm64` 各取一次该架构子清单的 digest，通过 registry API 把同一份清单原文挂到 `<alpine 版本>-linux-<arch>`。这一步只改标签指向，**不再把同样的内容重建两遍**——旧做法连跑多次全量构建，既慢，又只能靠缓存「撞」出一致性。
+1. **原生单架构构建**：两条 build pipeline 分别在 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8` 上 `--platform linux/<arch> --pull --push`，只推 `<alpine 版本>-linux-<arch>`（版本由脚本从基座解析出来，不是入参），不用 QEMU；成功后各 `cnb:resolve` 一个 key。
+2. **合并多架构清单**：merge pipeline 用两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，把两份单架构清单拼成一个 OCI index，直接 `PUT /v2/<repo>/manifests/<alpine 版本>`（CNB 制品库不支持 `imagetools create` 需要的 blob 读取），层 blob 不复制、digest 逐字节不变。merge 会重新解析一次基座版本，三条 pipeline 同时启动，正常一致。
 3. **冒烟 + 基座标签校验**：对 amd64 跑三条断言（`firefox --version` 输出可解析、用本地页面 `--screenshot` 生成非空 PNG、`date +%Z` 为 `CST`），再校验 OCI `org.opencontainers.image.base.name` 等于本次基座引用、`org.opencontainers.image.version` 等于解析出的实际版本。失败即退出，不提升 `latest` / minor、不写元数据。
 4. **提升 minor / latest**：只有 `dtapp/alpine:<同名标签>` 已指向本次基座 digest 时才提升，否则跳过；Firefox 永远不会跑到基座前面。
 
-所以单平台标签现在直接指向该架构的镜像清单，不再是「带 attestation 的 index」；这也是发布构建统一带 `--provenance=false --sbom=false` 的原因（buildx 版本不支持这两个参数时脚本自动跳过）。
+任一架构失败时它的 `cnb:resolve` 不执行，merge 的两个 `cnb:await` 等不到 key，死锁检测会让 merge 直接失败，`latest` 不提升。
 
-构建用 `--build-arg FIREFOX_BASE_IMAGE=<基座>@<digest>`（另带 `FIREFOX_BASE_NAME` / `FIREFOX_BASE_DIGEST` 供 OCI 标签使用）与 `--build-arg ALPINE_VERSION=<实际版本>`。两个平台都用 registry 缓存（CNB `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`，均 `mode=min`），装包层的缓存键里带 `APK_INDEX_DIGEST`（见下）。镜像内容是 Alpine 基础系统（含 `curl` / `drill` / `git` / `nc`） + `firefox` 与它的图形/渲染依赖 + 时区数据，体积在数百 MB 量级（比纯 alpine 大一个数量级），这是 Firefox 依赖带来的预期结果，不是漏清缓存。
+所以单平台标签就是各自架构构建出来的镜像清单，不再是「带 attestation 的 index」；多架构标签里也只有两个镜像清单条目。这也是发布构建统一带 `--provenance=false --sbom=false` 的原因（buildx 版本不支持这两个参数时脚本自动跳过）。
+
+构建用 `--build-arg FIREFOX_BASE_IMAGE=<基座>@<digest>`（另带 `FIREFOX_BASE_NAME` / `FIREFOX_BASE_DIGEST` 供 OCI 标签使用）与 `--build-arg ALPINE_VERSION=<实际版本>`。两侧缓存都按架构拆开（CNB / GitHub 均为 `<镜像>:buildcache-<arch>`，`mode=min`），装包层的缓存键里带 `APK_INDEX_DIGEST`（见下）。镜像内容是 Alpine 基础系统（含 `curl` / `drill` / `git` / `nc`） + `firefox` 与它的图形/渲染依赖 + 时区数据，体积在数百 MB 量级（比纯 alpine 大一个数量级），这是 Firefox 依赖带来的预期结果，不是漏清缓存。
 
 `version` / `ALPINE_VERSION` 决定解析哪个基座标签，**具体 Firefox 版本由该基座 Alpine 版本的软件包仓库决定**，构建脚本没有也不该有「指定 Firefox 版本」的参数。
 
@@ -141,7 +144,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 
 | 取舍                                       | 选择                                                                        | 理由                                                                                                                                                                                                    |
 |--------------------------------------------|-----------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 多架构构建用一条流水线还是三条             | 一条                                                                        | 免去合并 manifest 的时序问题，标签内容天然一致                                                                                                                                                          |
+| 多架构构建用一条流水线还是三条             | 三条（两个 build + 一个 merge）                                             | 每个架构在自己的原生 Runner 上跑，不用 QEMU；合并只是 index `PUT`，时序由 `cnb:await` + 死锁检测兜底                                                                                                    |
 | Firefox 的基座用官方 alpine 还是本仓库自建 | 本仓库的 Alpine 基础镜像（CI 按 digest 钉住）                               | 三个镜像的时区、APK 源、`curl`/`drill`/`git`/`nc` 工具链一次配好、两边一致；CI 按 `<仓库 slug>:<version>` 解析 digest，找不到就失败，不静默退回官方 alpine。本地构建仍用官方 `alpine`，避免依赖私有仓库 |
 | 是否保留单平台标签                         | 保留                                                                        | 让调用方按标签固定平台，不必自己处理多平台条目                                                                                                                                                          |
 | 定时任务是否也打版本标签                   | 打：`<alpine 版本>` 与单平台标签每次都推，`latest` / minor 按基座对齐提升   | 与 alpine 同一套契约；版本号来自基座解析结果，同名标签每天被覆盖是刻意的，要固定就按 digest 拉                                                                                                          |

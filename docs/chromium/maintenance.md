@@ -15,7 +15,7 @@
 
 基座仓库里必须有对应标签，否则构建在解析阶段直接失败，不会退回官方 `alpine`。定时任务取的是当天 `00:05` 刷新的 `<仓库 slug>:latest`；填具体版本则要求 build-alpine 侧事先以该版本构建过。解析出实际版本后，脚本还会确认 `<仓库 slug>:<实际版本>` 存在，并钉住它的 digest 构建。
 
-每次构建只产出一个中性镜像：一次多架构 `buildx build`，标签 `<alpine 版本>`，再从同一份 manifest list 派生两个单平台标签；冒烟与 OCI 基座标签校验通过后，按基座对齐情况提升 `<minor>` / `latest`。`-cjk` / `-headless` 的配方保留在仓库里（`WITH_CJK=1` / `Dockerfile.headless`），但 CI 不再发布；标签契约见 [镜像与标签](images-and-tags.md)。
+每次构建只产出一个中性镜像：两个架构各自在自己的原生 Runner 上构建单架构镜像并推 `<alpine 版本>-linux-<arch>`（不用 QEMU），merge 再把两份清单拼成多架构 `<alpine 版本>`；冒烟与 OCI 基座标签校验通过后，按基座对齐情况提升 `<minor>` / `latest`。`-cjk` / `-headless` 的配方保留在仓库里（`WITH_CJK=1` / `Dockerfile.headless`），但 CI 不再发布；标签契约见 [镜像与标签](images-and-tags.md)。
 
 ## 日常补丁节奏
 
@@ -54,8 +54,8 @@ docker buildx imagetools inspect docker.cnb.cool/dtapp/alpine:3.24
 
 1. 清理 `version`（去掉空白与不可打印字符，空值回落为 `latest`，非法值直接 `exit 1`）。
 2. 按 `version` 选基座标签，进容器读 `/etc/alpine-release` 得到实际版本（如 `3.24.3`），确认 `<仓库 slug>:3.24.3` 存在并取它的 digest，取不到直接失败。
-3. 一次多架构构建（linux/amd64 + linux/arm64）产出 manifest list，推 `<alpine 版本>`。
-4. 从 manifest list 里取各架构的镜像清单 digest，用 `docker buildx imagetools create` 打两个单平台标签，不重复构建。
+3. 两个架构各自在自己的原生 Runner 上构建单架构镜像（不用 QEMU），分别推 `<alpine 版本>-linux-amd64` / `-linux-arm64`，成功后 `cnb:resolve`。
+4. merge pipeline 用两个 `cnb:await` 等齐，把两份单架构清单拼成多架构 `<alpine 版本>`（直接 `PUT` 一个 OCI index），不重复构建。
 5. 冒烟与 OCI 基座标签校验通过后，按基座对齐情况提升 `<minor>` / `latest`。
 
 必须知道的点：手动构建旧分支（如基座 `latest` 还在 3.25、你填 `version=3.24`）时，`<minor>` / `latest` 会因为基座尚未对齐而被跳过，Chromium 不会跑到基座前面。要长期停留在某个 minor，让下游按 `<major.minor>` 或 digest 拉。
@@ -127,7 +127,7 @@ docker run --rm alpine-chromium:local sh -c \
 |------------|-----------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
 | 基础版本   | `cat /etc/alpine-release`                                                         | 新版本号，与 `version` 入参一致                                               |
 | 浏览器     | `chromium --version`                                                              | 输出 `Chromium 1xx.x.x.x`；记下主版本，第七步要写进 `EXPECTED_CHROMIUM_MAJOR` |
-| 渲染冒烟   | `chromium --headless --no-sandbox --disable-dev-shm-usage --dump-dom about:blank` | 输出一段 `<html>…</html>`，无 sandbox / shm 相关报错                          |
+| 渲染冒烟   | `chromium --headless --no-sandbox --disable-dev-shm-usage --dump-dom about:blank` | 输出一段 `<html>…</html>`，无 sandbox / shm 相关报错                         |
 | 中文字体   | `fc-list :lang=zh`                                                                | 默认镜像应为空；用 `WITH_CJK=1` 构建后应有 Noto CJK 输出                      |
 | 时区       | `date`、`cat /etc/timezone`                                                       | 显示 `CST`，时区文件为 `Asia/Shanghai`                                        |
 | 源路径     | `cat /etc/apk/repositories`                                                       | CNB：腾讯云 `main`/`community` 两行；GitHub：官方源两行                       |
@@ -187,13 +187,13 @@ docker run --rm --shm-size=1g alpine-chromium:local \
 
 现在每次构建只产出 5 个标签，与 Alpine 基座同一套契约：
 
-| 标签                         | 类型                       | 何时出现                     |
-|------------------------------|----------------------------|------------------------------|
-| `<alpine 版本>`，如 `3.24.3` | 多架构 manifest list       | 每次构建                     |
-| `<alpine 版本>-linux-amd64`  | 单平台（从上面的清单派生） | 每次构建                     |
-| `<alpine 版本>-linux-arm64`  | 单平台（同上）             | 每次构建                     |
-| `<major.minor>`，如 `3.24`   | 多架构，滚动               | 冒烟通过且基座同名标签已对齐 |
-| `latest`                     | 多架构，滚动               | 同上                         |
+| 标签                         | 类型                           | 何时出现                     |
+|------------------------------|--------------------------------|------------------------------|
+| `<alpine 版本>`，如 `3.24.3` | 多架构 manifest list           | 每次构建                     |
+| `<alpine 版本>-linux-amd64`  | 单平台（该架构原生构建的产物） | 每次构建                     |
+| `<alpine 版本>-linux-arm64`  | 单平台（同上）                 | 每次构建                     |
+| `<major.minor>`，如 `3.24`   | 多架构，滚动                   | 冒烟通过且基座同名标签已对齐 |
+| `latest`                     | 多架构，滚动                   | 同上                         |
 
 口径：
 
@@ -205,7 +205,7 @@ docker run --rm --shm-size=1g alpine-chromium:local \
 - 保留窗口按实际仍在使用的 minor 定，更早的补丁版本标签在确认无下游引用后删除。
 - **同一个版本号的 3 只一起删**（`<版本>`、`<版本>-linux-amd64`、`<版本>-linux-arm64`），只删其中一只会留下无法解释的残留。
 - `<major.minor>` 与 `latest` 不要删：删掉后到下一次构建之前下游拉不到镜像。
-- 单平台标签直接指向该架构的镜像清单（由 `docker buildx imagetools create` 从 manifest list 里取 digest 打出来），不是带 attestation 的 index。
+- 单平台标签就是该架构原生构建出来的镜像清单（不是从多架构 index 里复制），不带 attestation。
 - 删除操作在制品库页面按 tag 进行。删 tag 不等于立刻释放空间，旧 digest 的 blob 由制品库自行回收。
 - Chromium 镜像每个 digest 都是数百 MB，清理比「留着备用」更划算。
 

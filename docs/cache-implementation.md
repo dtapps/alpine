@@ -26,13 +26,13 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 
 ## 三个镜像与各自的缓存 ref
 
-缓存按镜像隔离，互不共用。CNB 单 job 一次构建两个架构，每个镜像一个 cache ref；GitHub 两个原生 Runner 并行构建单架构，缓存 ref 再按架构拆分（`<镜像>:buildcache-<arch>`），否则两个 job 会互相覆盖同一份缓存清单：
+缓存按镜像隔离，互不共用。两个平台都按架构拆成 `<镜像>:buildcache-<arch>`：CNB 每个架构一条原生 pipeline、GitHub 两个原生 job，并行构建时如果共用一个 ref 会互相覆盖同一份缓存清单。
 
-| 镜像            | 产物引用                     | 缓存 ref                                                                       |
-|-----------------|------------------------------|--------------------------------------------------------------------------------|
-| Alpine 基础镜像 | `<registry>/<slug>`          | `<registry>/<slug>:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub）          |
-| Chromium        | `<registry>/<slug>/chromium` | `<registry>/<slug>/chromium:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub） |
-| Firefox         | `<registry>/<slug>/firefox`  | `<registry>/<slug>/firefox:buildcache`（CNB）/ `:buildcache-<arch>`（GitHub）  |
+| 镜像            | 产物引用                     | 缓存 ref                                       |
+|-----------------|------------------------------|------------------------------------------------|
+| Alpine 基础镜像 | `<registry>/<slug>`          | `<registry>/<slug>:buildcache-<arch>`          |
+| Chromium        | `<registry>/<slug>/chromium` | `<registry>/<slug>/chromium:buildcache-<arch>` |
+| Firefox         | `<registry>/<slug>/firefox`  | `<registry>/<slug>/firefox:buildcache-<arch>`  |
 
 两个浏览器镜像的基座都是本仓库构建的 Alpine 镜像，但它们各有自己的装包层（chromium / firefox 闭包），所以必须用自己的 cache ref；共用会把几套完全不同的层混在一起。
 
@@ -115,12 +115,12 @@ fi
 
 ## 改造点三：registry 缓存与 `build_image()`
 
-缓存写到镜像自己的 `buildcache` 标签，`mode=min`（三个镜像都是单阶段构建，所有层都在最终镜像里）。
+缓存写到镜像自己的 `buildcache-<arch>` 标签，`mode=min`（三个镜像都是单阶段构建，所有层都在最终镜像里）。
 
-先探测缓存 ref 是否存在，再决定加不加 `--cache-from`：第一次构建时它还不存在，有些 buildx 版本直接传会报错。
+先探测缓存 ref 是否存在，再决定加不加 `--cache-from`：第一次构建时它还不存在，有些 buildx 版本直接传会报错。这段只在 `STAGE=build` 里执行（merge 阶段不构建）：
 
 ```sh
-CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}"
+CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"
 CACHE_FROM_READY=""
 if [ "${CACHE}" = "on" ]; then
   if docker buildx imagetools inspect "${CACHE_REF}" >/dev/null 2>&1; then
@@ -132,14 +132,12 @@ if [ "${CACHE}" = "on" ]; then
 fi
 ```
 
-GitHub 侧是单架构 job，`CACHE_REF` 会再拼上架构：`CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"`。
-
-构建包成函数，`on` / `off` / `plain` 三种模式（下面以 CNB 侧 Chromium 为例；Alpine 侧把参数直接写在 `set --` 里，结构相同；GitHub 侧只构建单架构，标签与 `--platform` 换成 `${STAMP}-linux-${ARCH}` 与 `linux/${ARCH}`）：
+构建包成函数，`on` / `off` / `plain` 三种模式（下面以 CNB 侧 Chromium 为例；Alpine 侧把参数直接写在 `set --` 里，结构相同；GitHub 侧同构，也是单架构 + `${STAMP}-linux-${ARCH}`）：
 
 ```sh
 build_image() (
   mode=$1
-  set -- -t "${IMAGE}:${STAMP}" --platform "${PLATFORMS}" ${COMMON_ARGS}
+  set -- -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "${PLATFORM}" ${COMMON_ARGS}
   case "${mode}" in
     on)
       if [ -n "${CACHE_FROM_READY}" ]; then
@@ -176,7 +174,7 @@ case "${CACHE}" in
 esac
 ```
 
-- 默认 `on`：读写 `<镜像>:buildcache`。
+- 默认 `on`：读写 `<镜像>:buildcache-<arch>`。
 - `CACHE=off`：`--no-cache` 全量重建，等价于改造前。
 - **解析失败自动降级。** 索引算不出来时脚本把本次 `CACHE` 改成 `off`、`APK_INDEX_DIGEST` 记为 `unknown`。宁可全量重建，也不带着空键去读可能过期的缓存。
 
@@ -211,13 +209,13 @@ GitHub 侧原来用 `type=gha`，这次一并换成 registry 缓存：
 - [X] Chromium Dockerfile：`CACHE_BUST` 改名为 `APK_INDEX_DIGEST`，`echo` 文本同步。
 - [X] 六个构建脚本（三个镜像 × 两侧）：加 `resolve_apk_index_digest()`，构建前解析索引。
 - [X] 六个构建脚本：把 `docker buildx build` 包成 `build_image()`。
-- [X] 六个构建脚本：加 `--cache-to/--cache-from type=registry,ref=<镜像>:buildcache,mode=min`（GitHub 侧 ref 再拼 `-<arch>`）。
+- [X] 六个构建脚本：加 `--cache-to/--cache-from type=registry,ref=<镜像>:buildcache-<arch>,mode=min`。
 - [X] 六个构建脚本：加 `CACHE=on/off` 开关、缓存存在性探测、失败去掉缓存重试。
 - [X] 六个构建脚本：解析失败自动降级为 `CACHE=off`。
 - [X] Alpine 构建加 `--pull`，确保基础镜像 digest 刷新。
 - [X] annotation 加 `apk_index_digest` / `cache`（Chromium 加 `chromium_` 前缀）。
 - [X] 每个镜像用自己的 cache ref，不共用。
-- [X] GitHub 侧两个原生 Runner 并行构建单架构，缓存 ref 再按架构拆成 `<镜像>:buildcache-<arch>`。
+- [X] 两侧都按架构拆开并行构建（CNB 两条原生 pipeline、GitHub 两个原生 Runner），缓存 ref 再按架构拆成 `<镜像>:buildcache-<arch>`。
 - [X] 跑格式化与 lint（`shfmt -i 2 -ci -bn -s -ln bash` + `shellcheck -s sh -S warning`）。
 
 ## 怎么验证

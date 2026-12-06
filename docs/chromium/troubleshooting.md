@@ -84,7 +84,7 @@ Chromium 镜像还有一类特有表现：索引拉取通过但 `apk add` 阶段
 
 ### buildx bootstrap 失败
 
-不要自建 builder。CNB 的 `services: docker` 默认已内置可做多架构的 buildx builder：
+不要自建 builder。CNB 的 `services: docker` 默认已内置 buildx（每条 pipeline 只构建本机架构，不需要 QEMU）：
 
 ```bash
 docker buildx version
@@ -116,7 +116,7 @@ docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTR
 | `latest`、`<major.minor>`、`<alpine 版本>` | amd64 + arm64  | 含两个平台条目的 manifest list        |
 | `<版本>-linux-amd64`、`<版本>-linux-arm64` | 单一平台       | 直接指向该架构的镜像清单，含 `layers` |
 
-单平台标签现在由 `docker buildx imagetools create` 从 manifest list 里取出该架构的 digest 直接打出来，**不再是**带 attestation 的 index：
+单平台标签是该架构 build pipeline 直接推送的产物（构建时关掉了 attestation），**不再是**带 attestation 的 index；merge 阶段只把它们合成多架构清单，不会重打这两个标签：
 
 ```bash
 # 有 layers 就说明拿到的是镜像清单
@@ -181,10 +181,10 @@ docker buildx imagetools inspect "docker.cnb.cool/dtapp/alpine/chromium@${PLATFO
 
 基础镜像刻意不内置任何启动参数：`--no-sandbox` 取决于你是不是 root，`--disable-dev-shm-usage` 取决于 `/dev/shm` 多大，写进 `ENTRYPOINT` 等于替所有下游决定启动参数（[CONTRIBUTING](../../CONTRIBUTING.md) 的硬性规则）。三种落地方式：
 
-| 方式                                 | 适合                                                   |
-|--------------------------------------|--------------------------------------------------------|
-| 推荐：`-e CHROMIUM_USER_FLAGS="..."` | 自己拼参数；Puppeteer 也吃得到                         |
-| 自建 `Dockerfile.headless` 派生镜像  | 不想每次拼命令行；`docker run <自建镜像>` 就打一次冒烟 |
+| 方式                                  | 适合                                                   |
+|---------------------------------------|--------------------------------------------------------|
+| 推荐：`-e CHROMIUM_USER_FLAGS="..."`  | 自己拼参数；Puppeteer 也吃得到                         |
+| 自建 `Dockerfile.headless` 派生镜像   | 不想每次拼命令行；`docker run <自建镜像>` 就打一次冒烟 |
 | 命令行直接传 `chromium --headless …` | 一次性排查，或脚本里参数各不相同                       |
 
 三者的差别只在参数落在哪里：`CHROMIUM_USER_FLAGS` 由 Alpine 的 `/usr/lib/chromium/chromium-launcher.sh` 接在 `/etc/chromium/*.conf` 的系统默认值之后；自建 headless 镜像把一套默认值直接写进镜像的 `ENV`，并用 `tini` 当 PID 1；命令行参数优先级最高，适合临时覆盖。配方里的默认值是：
@@ -254,7 +254,7 @@ sysctl kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_us
 |-------------------------------------------------------|-----------------------------------------------|--------|----------------------|
 | root（默认）                                          | `--no-sandbox`                                | 无     | 单租户、只抓可信站点 |
 | 非 root + userns 可用                                 | 不用加                                        | 有     | 抓不可信页面         |
-| 非 root + userns 被禁（Ubuntu 23.10+ 的 AppArmor 等） | 仍需 `--no-sandbox`，或 `--cap-add=SYS_ADMIN` | 视宿主 | —                    |
+| 非 root + userns 被禁（Ubuntu 23.10+ 的 AppArmor 等） | 仍需 `--no-sandbox`，或 `--cap-add=SYS_ADMIN` | 视宿主 | —                   |
 
 ### `/dev/shm` 太小导致崩溃
 

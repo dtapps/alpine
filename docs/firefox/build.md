@@ -37,7 +37,7 @@ docker run --rm --shm-size=1g alpine-firefox:local sh -c '
 | 参数                            | 默认                       | 作用                                                             |
 |---------------------------------|----------------------------|------------------------------------------------------------------|
 | `ALPINE_VERSION`                | `latest`                   | CI 传解析出的实际版本；本地决定官方基座 `alpine:<版本>`          |
-| `FIREFOX_BASE_IMAGE`            | `alpine:${ALPINE_VERSION}` | 基座镜像引用；CI 传 `<基座仓库>:<version>@sha256:…` 钉死 digest  |
+| `FIREFOX_BASE_IMAGE`            | `alpine:${ALPINE_VERSION}` | 基座镜像引用；CI 传 `<基座仓库>:<version>@sha256:…` 钉死 digest |
 | `FIREFOX_BASE_NAME`             | `alpine:${ALPINE_VERSION}` | 写进 OCI 标签 `org.opencontainers.image.base.name`               |
 | `FIREFOX_BASE_DIGEST`           | `unknown`                  | 写进 OCI 标签 `org.opencontainers.image.base.digest`             |
 | `WITH_CJK`                      | `0`                        | `1` 时装 `font-noto-cjk`（+88.8 MiB）。CI 不传；需要中文时自己传 |
@@ -50,9 +50,9 @@ docker run --rm --shm-size=1g alpine-firefox:local sh -c '
 
 `FROM` 由 `FIREFOX_BASE_IMAGE` 决定，所以同一个 Dockerfile 能同时服务两种场景：
 
-| 场景     | `FIREFOX_BASE_IMAGE`                                                       | 说明                                                        |
-|----------|----------------------------------------------------------------------------|-------------------------------------------------------------|
-| 本地构建 | 不传，默认 `alpine:${ALPINE_VERSION}`                                      | 只需要 Docker Hub，不需要私有仓库凭证                       |
+| 场景     | `FIREFOX_BASE_IMAGE`                                                        | 说明                                                        |
+|----------|-----------------------------------------------------------------------------|-------------------------------------------------------------|
+| 本地构建 | 不传，默认 `alpine:${ALPINE_VERSION}`                                       | 只需要 Docker Hub，不需要私有仓库凭证                       |
 | CI 构建  | `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<alpine 版本>@sha256:…` | 脚本先解析实际版本，再取该版本标签的 digest，取不到直接失败 |
 
 本地复用基座时手动钉 digest：
@@ -113,32 +113,32 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t alpine-firefox:local --output type=oci,dest=out.tar .
 ```
 
-第一行的自建 builder 只需要执行一次：默认的 `docker` driver 不支持多平台。**但这只适用于本地**——CNB 的 `services: docker` 已内置可做多架构的 builder，流水线里不要再 `docker buildx create --driver docker-container`，受限容器里拉不起嵌套 buildkitd，会以 bootstrap 失败告终。
+第一行的自建 builder 只需要执行一次：默认的 `docker` driver 不支持多平台。**但这只适用于本地**——CNB 的 `services: docker` 已内置 buildx，流水线里不要再 `docker buildx create --driver docker-container`，受限容器里拉不起嵌套 buildkitd，会以 bootstrap 失败告终；CI 侧每条 pipeline 只构建一个架构，多架构由 merge 拼清单产生。
 
 ## buildx 常用参数与缓存
 
-| 参数                              | 作用                 | 本仓库用法                                                                              |
-|-----------------------------------|----------------------|-----------------------------------------------------------------------------------------|
-| `-f`                              | 指定 Dockerfile      | `.cnb/docker/Dockerfile.firefox`                                                        |
-| `--platform`                      | 目标平台             | 一次构建同时给 `linux/amd64,linux/arm64`                                                |
-| `--build-arg`                     | 传构建参数           | `ALPINE_VERSION` / `FIREFOX_BASE_*` / `APK_INDEX_DIGEST` 等                             |
-| `--push`                          | 构建完直接推送       | 每次构建一次                                                                            |
-| `--pull`                          | 强制刷新基础镜像     | 全部带上，否则可能用 builder 里旧标签对应的基座层                                       |
-| `--provenance=false --sbom=false` | 关闭默认 attestation | 让 manifest list 只剩每个架构一个条目，digest 好对                                      |
-| `--cache-from` / `--cache-to`     | 跨流水线层缓存       | CNB 用 `<镜像>:buildcache`；GitHub 按架构用 `<镜像>:buildcache-<arch>`（均 `mode=min`） |
+| 参数                              | 作用                 | 本仓库用法                                                  |
+|-----------------------------------|----------------------|-------------------------------------------------------------|
+| `-f`                              | 指定 Dockerfile      | `.cnb/docker/Dockerfile.firefox`                            |
+| `--platform`                      | 目标平台             | CI 每条 pipeline 只给一个 `linux/<arch>`，本地一次给两个    |
+| `--build-arg`                     | 传构建参数           | `ALPINE_VERSION` / `FIREFOX_BASE_*` / `APK_INDEX_DIGEST` 等 |
+| `--push`                          | 构建完直接推送       | 每个架构各推一次                                            |
+| `--pull`                          | 强制刷新基础镜像     | 全部带上，否则可能用 builder 里旧标签对应的基座层           |
+| `--provenance=false --sbom=false` | 关闭默认 attestation | 让清单只剩镜像本身，合并 index 时条目干净、digest 好对      |
+| `--cache-from` / `--cache-to`     | 跨流水线层缓存       | 两侧都按架构拆成 `<镜像>:buildcache-<arch>`（`mode=min`）   |
 
 缓存的两条规律，第二个是本仓库特有的坑：
 
-- **同一个 builder 内的层缓存自动复用**，所以一次多架构构建里的两个平台不会重复干活。
+- **同一个 builder 内的层缓存自动复用**，所以本地一次多平台构建不会重复干活；CI 侧则是两个架构并行、各写自己的缓存 ref。
 - **跨轮次缓存必须能被击穿**。启用缓存后，如果 Dockerfile 一个字都没改，装包层会一直命中缓存——上游 firefox 出了补丁也进不来。解法不是按天传日期，而是把 APK 仓库索引做成指纹：构建前在基座容器里 `apk update`，对 `APKINDEX.*` 求 `sha256`，作为 `--build-arg APK_INDEX_DIGEST` 传进去，并在装包层 `echo` 出来。索引不变 → 整层命中；任何包升级 → 索引变 → 整层重跑。
 
 ```bash
-# CNB 侧一次出两个架构；GitHub 侧每个原生 Runner 只构建一个架构，ref 拼 -<arch>
-docker buildx build --platform linux/amd64,linux/arm64 \
-  --cache-to "type=registry,ref=${IMAGE}:buildcache,mode=min" \
-  --cache-from "type=registry,ref=${IMAGE}:buildcache" \
+# CI 每条 pipeline 只构建一个架构，缓存 ref 拼 -<arch>（GitHub 侧同样是按架构拆开）
+docker buildx build --platform "linux/${ARCH}" \
+  --cache-to "type=registry,ref=${IMAGE}:buildcache-${ARCH},mode=min" \
+  --cache-from "type=registry,ref=${IMAGE}:buildcache-${ARCH}" \
   --build-arg APK_INDEX_DIGEST="${APK_INDEX_DIGEST}" \
-  -f .cnb/docker/Dockerfile.firefox -t "${IMAGE}:<alpine 版本>" --push .
+  -f .cnb/docker/Dockerfile.firefox -t "${IMAGE}:<alpine 版本>-linux-${ARCH}" --push .
 ```
 
 - 第一次构建时缓存 ref 还不存在，脚本会先 `imagetools inspect` 探测，不存在就只写不读。
@@ -168,11 +168,11 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 5. **解析基座**：按 `version` 映射到本仓库的基座标签（`latest` → `<仓库 slug>:latest`，否则 `<仓库 slug>:<version>`），启动一个容器读 `/etc/alpine-release` 得到实际版本（如 `3.25.1`），再确认 `<仓库 slug>:3.25.1` 存在并取它的 index digest。取不到就 `die`，不会退回官方 `alpine`——这是 Firefox 构建对 build-alpine 产物的硬依赖。之后把 digest 同时传进 `FIREFOX_BASE_IMAGE`（真正给 `FROM` 用）和 `FIREFOX_BASE_DIGEST`（给 OCI 标签）。
 
-6. **公共构建参数**：`--pull`、attestation 开关（老版本 buildx 不认 `--provenance` 时自动跳过）、`ALPINE_VERSION`、三个 `FIREFOX_BASE_*`、`APK_INDEX_DIGEST`、`BUILD_DATE`、`BUILD_REVISION`。缓存 ref：CNB 读写 `<镜像>:buildcache`，GitHub 按架构读写 `<镜像>:buildcache-<arch>`；`APK_INDEX_DIGEST` 在基座 digest 解析之后算，索引解析失败会把本次降级成 `CACHE=off`。
+6. **公共构建参数**：`--pull`、attestation 开关（老版本 buildx 不认 `--provenance` 时自动跳过）、`ALPINE_VERSION`、三个 `FIREFOX_BASE_*`、`APK_INDEX_DIGEST`、`BUILD_DATE`、`BUILD_REVISION`。缓存 ref 按架构读写 `<镜像>:buildcache-<arch>`；`APK_INDEX_DIGEST` 在基座 digest 解析之后算，索引解析失败会把本次降级成 `CACHE=off`。
 
-7. **一次多架构构建**：只构建一个中性镜像，恒定推 `<alpine 版本>`（脚本从基座解析出来的实际版本，不是入参）。
+7. **原生单架构构建（`STAGE=build`）**：每条 pipeline 只构建自己那个架构的中性镜像，恒定推 `<alpine 版本>-linux-<arch>`（脚本从基座解析出来的实际版本，不是入参）；amd64 与 arm64 各在自己的原生 Runner 上跑，不用 QEMU；成功后 `cnb:resolve` 通知 merge。
 
-8. **单平台标签**：不再重新构建。脚本用 `docker buildx imagetools inspect` 从 manifest list 里取出每个架构的清单 digest，再通过 registry API（`GET` 源清单 → `PUT` 到新 tag）把同一份清单原文挂到 `<alpine 版本>-linux-<arch>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以用 API 直挂，digest 逐字节不变：
+8. **合并清单（`STAGE=merge`）**：两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，脚本取两份单架构清单的原文，通过 registry API 拼成一个 OCI index 并 `PUT` 成 `<alpine 版本>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以用 API 直挂，digest 逐字节不变：
 
 | 多架构                       | 单平台                                     |
 |------------------------------|--------------------------------------------|
@@ -180,27 +180,28 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 | `<major.minor>`（如 3.25）   | 由基座同名标签对齐后提升，无独立单平台标签 |
 | `latest`                     | 同上                                       |
 
-这一步把原来「同样的内容再构建两遍」省掉了：以前靠三次构建「撞」出内容一致，现在单平台标签就是 manifest list 里那个清单本身，一致性是构造出来的。
+这一步把原来「同样的内容反复构建」彻底省掉了：两个架构各原生构建一次，多架构清单只是把它们拼成一个 index，一致性是构造出来的。
 
-第 8 步之后还有两道门闸：冒烟测试通过后，才提升 `<major.minor>` 与 `latest`；提升前还要确认 `dtapp/alpine:<同名标签>` 已指向本次基座 digest，否则跳过——手动构建旧分支时，Firefox 的 `latest` 不会被拉回去。
+merge 里还有两道门闸：冒烟测试通过后，才提升 `<major.minor>` 与 `latest`；提升前还要确认 `dtapp/alpine:<同名标签>` 已指向本次基座 digest，否则跳过——手动构建旧分支时，Firefox 的 `latest` 不会被拉回去。
 
-9. **元数据汇总**：`docker buildx imagetools inspect` 取 index digest；体积按平台算，单平台标签现在直接指向镜像清单，`--raw` 里就有 `layers`，求和即可（脚本保留了「退回 index 子 digest」的兜底路径）。Firefox 版本用 `docker run … firefox --version` 取，写进 `firefox_version`——标签只固定 Alpine 版本，同一个标签里的浏览器会漂，只有这个 key 能回答「这个 digest 里是哪个 Firefox」。再用一次 `docker run` 读产物容器的 `/lib/apk/db/installed`，按脚本里的关键包清单（浏览器本体、显式安装项与安全敏感的传递依赖）过滤后写成单行 `name=version` 的 `firefox_apk_versions`——依赖闭包很大，全量记录会把评论淹没。基座信息同时写进 `firefox_base_image` / `firefox_base_digest`，可以反查这次构建叠在哪个基座上。结果写成 `.cnb/annotation-firefox.json`，由流水线第二步的 `cnbcool/annotations` 插件写进当前 commit 元数据，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读。细节见 [构建元数据](metadata-and-badges.md)。
+9. **元数据汇总**：`docker buildx imagetools inspect` 取 index digest；体积按平台算，单架构清单 `--raw` 里就有 `layers`，求和即可（脚本保留了「退回 index 子 digest」的兜底路径）。Firefox 版本用 `docker run … firefox --version` 取，写进 `firefox_version`——标签只固定 Alpine 版本，同一个标签里的浏览器会漂，只有这个 key 能回答「这个 digest 里是哪个 Firefox」。再用一次 `docker run` 读产物容器的 `/lib/apk/db/installed`，按脚本里的关键包清单（浏览器本体、显式安装项与安全敏感的传递依赖）过滤后写成单行 `name=version` 的 `firefox_apk_versions`——依赖闭包很大，全量记录会把评论淹没。基座信息同时写进 `firefox_base_image` / `firefox_base_digest`，可以反查这次构建叠在哪个基座上。结果写成 `.cnb/annotation-firefox.json`，由流水线里的 `cnbcool/annotations` 插件写进当前 commit 元数据，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读。细节见 [构建元数据](metadata-and-badges.md)。
 
 ## 构建失败怎么定位
 
-| 现象                                              | 常见原因                                         | 处置                                                                                    |
-|---------------------------------------------------|--------------------------------------------------|-----------------------------------------------------------------------------------------|
-| `❌ version 只接受…`                              | 填了 Firefox 版本号或非法字符                    | 填 `latest`、`3.25`、`3.25.1` 这类 Alpine 版本号                                        |
-| `❌ 找不到基座 <仓库 slug>:<version>`             | 基座仓库里没有同名标签                           | 先跑 build-alpine 产出该标签（`latest` 由每日 `00:05` 任务刷新），或改用已存在的版本    |
-| `FROM` 阶段失败                                   | `FIREFOX_BASE_IMAGE` 指向的基座拉不到            | 本地核对 `FIREFOX_BASE_IMAGE`；CI 里检查上一条的基座解析是否通过                        |
-| `❌ firefox 主版本与 EXPECTED_FIREFOX_MAJOR 不符` | 上游在该分支升了 Firefox 主版本                  | 跑一次渲染冒烟确认无回归，更新 Dockerfile 默认值；临时可传 `any`                        |
-| `docker login` 返回 401                           | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME` 未注入       | 检查 `imports` 是否成功、环境仓库是否可读                                               |
-| buildx 自检失败或 bootstrap 超时                  | 误建了 `docker-container` builder                | 去掉自建 builder，直接用平台内置的                                                      |
-| `apk add` 卡住或超时                              | 某个源当前不可用                                 | 按 [APK 源与网络](mirrors.md) 在宿主机探活源地址                                        |
-| 构建耗时远超预期                                  | 缓存未命中，或换了 `ALPINE_VERSION`              | 首次或换基座后慢属正常；查 annotation 里的 `firefox_cache` / `firefox_apk_index_digest` |
-| 单平台标签报 `digest 取不到`                      | manifest list 还没推成功，或 `--provenance` 没关 | 手工 `imagetools inspect` 复核索引条目                                                  |
-| 元数据 `firefox_image_digest` 为 `unknown`        | `imagetools inspect` 没取到 digest               | 先确认推送成功，再手工跑一次 `imagetools inspect`                                       |
-| 渲染冒烟失败                                      | 截图命令参数写错、profile 不可写或图形依赖缺失   | 按 [排错手册](troubleshooting.md) 用本地页面单独复现                                    |
+| 现象                                              | 常见原因                                          | 处置                                                                                    |
+|---------------------------------------------------|---------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `❌ version 只接受…`                             | 填了 Firefox 版本号或非法字符                     | 填 `latest`、`3.25`、`3.25.1` 这类 Alpine 版本号                                        |
+| `❌ 找不到基座 <仓库 slug>:<version>`             | 基座仓库里没有同名标签                            | 先跑 build-alpine 产出该标签（`latest` 由每日 `00:05` 任务刷新），或改用已存在的版本    |
+| `FROM` 阶段失败                                   | `FIREFOX_BASE_IMAGE` 指向的基座拉不到             | 本地核对 `FIREFOX_BASE_IMAGE`；CI 里检查上一条的基座解析是否通过                        |
+| `❌ firefox 主版本与 EXPECTED_FIREFOX_MAJOR 不符` | 上游在该分支升了 Firefox 主版本                   | 跑一次渲染冒烟确认无回归，更新 Dockerfile 默认值；临时可传 `any`                        |
+| `docker login` 返回 401                           | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME` 未注入        | 检查 `imports` 是否成功、环境仓库是否可读                                               |
+| buildx 自检失败或 bootstrap 超时                  | 误建了 `docker-container` builder                 | 去掉自建 builder，直接用平台内置的                                                      |
+| `apk add` 卡住或超时                              | 某个源当前不可用                                  | 按 [APK 源与网络](mirrors.md) 在宿主机探活源地址                                        |
+| 构建耗时远超预期                                  | 缓存未命中，或换了 `ALPINE_VERSION`               | 首次或换基座后慢属正常；查 annotation 里的 `firefox_cache` / `firefox_apk_index_digest` |
+| 单平台标签报 `digest 取不到`                      | 该架构的 build 还没推成功，或 `--provenance` 没关 | 手工 `imagetools inspect` 复核单架构清单                                                |
+| merge 停在 `cnb:await`                            | 某个架构的 build 失败，没执行 `cnb:resolve`       | 先看失败的那条 build，`latest` 不会提升                                                 |
+| 元数据 `firefox_image_digest` 为 `unknown`        | `imagetools inspect` 没取到 digest                | 先确认推送成功，再手工跑一次 `imagetools inspect`                                       |
+| 渲染冒烟失败                                      | 截图命令参数写错、profile 不可写或图形依赖缺失    | 按 [排错手册](troubleshooting.md) 用本地页面单独复现                                    |
 
 定位手法：
 

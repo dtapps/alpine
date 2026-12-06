@@ -4,18 +4,18 @@
 
 ## 目录与职责
 
-| 路径                             | 职责                                                                             |
-|----------------------------------|----------------------------------------------------------------------------------|
-| `.cnb.yml`                       | `include` 列表                                                                   |
-| `.cnb/workflows/`                | 一个事件一组职责：构建、扫描、评审、文档生成、知识库                             |
-| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / firefox / headless）                    |
-| `.cnb/scripts/`                  | CNB 侧的构建脚本（解析版本、派生标签、冒烟、写元数据）与构建公告脚本             |
-| `.cnb/scripts/announce-build.sh` | 构建记录 Issue：刷新正文、版本变化时评论并 @构建播报员，周一 / 1 号另发周/月总结 |
-| `.cnb/web_trigger.yml`           | 手动按钮、权限、输入项                                                           |
-| `.cnb/annotation.json`           | Alpine 基础镜像的元数据（`.gitignore` 已排除），由 annotation 插件读取           |
-| `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                      |
-| `.cnb/annotation-firefox.json`   | Firefox 镜像的元数据，同上                                                       |
-| `.cnb/security/`                 | 代码扫描配置                                                                     |
+| 路径                             | 职责                                                                                 |
+|----------------------------------|--------------------------------------------------------------------------------------|
+| `.cnb.yml`                       | `include` 列表                                                                       |
+| `.cnb/workflows/`                | 一个事件一组职责：构建、扫描、评审、文档生成、知识库                                 |
+| `.cnb/docker/`                   | CNB 侧的 Dockerfile（alpine / chromium / firefox / headless）                        |
+| `.cnb/scripts/`                  | CNB 侧的构建脚本（解析版本、原生单架构构建、合并清单、冒烟、写元数据）与构建公告脚本 |
+| `.cnb/scripts/announce-build.sh` | 构建记录 Issue：刷新正文、版本变化时评论并 @构建播报员，周一 / 1 号另发周/月总结     |
+| `.cnb/web_trigger.yml`           | 手动按钮、权限、输入项                                                               |
+| `.cnb/annotation.json`           | Alpine 基础镜像的元数据（`.gitignore` 已排除），由 annotation 插件读取               |
+| `.cnb/annotation-chromium.json`  | Chromium 镜像的元数据，同上                                                          |
+| `.cnb/annotation-firefox.json`   | Firefox 镜像的元数据，同上                                                           |
+| `.cnb/security/`                 | 代码扫描配置                                                                         |
 
 GitHub 侧有一份对应的副本（`.github/`），两边不互相引用，见文末「两份副本的同步」。
 
@@ -43,23 +43,31 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 
 ## 触发矩阵
 
-| 事件                                                     | 定义位置                                                                | 产物                                                                                                                                  |
-|----------------------------------------------------------|-------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| `web_trigger_build_alpine`                               | `.cnb/workflows/build-alpine.yml`                                       | 解析基座版本 → 一次多架构 `buildx build --push` → 派生单平台标签 → 冒烟 → 提升 `latest` / `<minor>`                                   |
-| `web_trigger_build_chromium`                             | `.cnb/workflows/build-chromium.yml`                                     | 选本仓库基座标签并解析实际版本与 digest → 一次多架构构建 → 单平台标签 → 冒烟 + OCI 校验 → 提升 minor / latest，推到 `<repo>/chromium` |
-| `web_trigger_build_firefox`                              | `.cnb/workflows/build-firefox.yml`                                      | 同上，推 `<repo>/firefox`；冒烟为 `firefox --version` + 本地页面截图                                                                  |
-| `'crontab: 5 0 * * *'`                                   | `.cnb/workflows/build-alpine.yml` 的 `main`                             | 同 Alpine 手动构建；定时任务不传 `version`，走 Dockerfile 默认的 `alpine:latest`                                                      |
-| `'crontab: 5 1 * * *'`                                   | `.cnb/workflows/build-chromium.yml` 的 `main`                           | 同 Chromium 手动构建；排在 `00:05` 基座之后 1 小时，取当天基座 `latest`                                                               |
-| `'crontab: 5 2 * * *'`                                   | `.cnb/workflows/build-firefox.yml` 的 `main`                            | 同 Firefox 手动构建；排在 `00:05` 基座之后 2 小时，与 Chromium 错峰                                                                   |
-| `push`                                                   | `.cnb/workflows/{sca,knowledge-base}.yml`                               | SCA 报告、知识库索引；SCA 扫描结果会推企业微信 / 飞书 / 钉钉，见[扫描与评审结果的 IM 通知](#扫描与评审结果的-im-通知)                 |
-| `tag_push`                                               | `.cnb/workflows/knowledge-base.yml`                                     | 知识库索引                                                                                                                            |
-| `issue.open` / `close` / `reopen` / `update` / `comment` | `.cnb/workflows/knowledge-base.yml`                                     | 增量更新知识库（`knowledge:update`），让 Issue 的标题 / 正文 / 标签 / 评论同步进知识库，见下文[知识库](#知识库与-issue-同步)          |
-| `pull_request.target`                                    | `.cnb/workflows/{sca,code-review,cnb-sechook,code-security-config}.yml` | 增量扫描、PR 评论、敏感信息统计、配置校验，结果同样推 IM（同上）                                                                      |
-| `tag_push` / `web_trigger_codewiki`                      | `.cnb/workflows/codewiki.yml`                                           | Code Wiki                                                                                                                             |
+| 事件                                                     | 定义位置                                                                | 产物                                                                                                                                      |
+|----------------------------------------------------------|-------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| `web_trigger_build_alpine`                               | `.cnb/workflows/build-alpine.yml`                                       | 三条 pipeline 并行：原生 amd64 / arm64 各推 `<版本>-linux-<arch>` → merge 合成多架构 `<版本>` → 冒烟 → 提升 `latest` / `<minor>`       |
+| `web_trigger_build_chromium`                             | `.cnb/workflows/build-chromium.yml`                                     | 选本仓库基座标签并解析实际版本与 digest → 原生双架构构建 → merge 合成 → 冒烟 + OCI 校验 → 提升 minor / latest，推到 `<repo>/chromium` |
+| `web_trigger_build_firefox`                              | `.cnb/workflows/build-firefox.yml`                                      | 同上，推 `<repo>/firefox`；冒烟为 `firefox --version` + 本地页面截图                                                                      |
+| `'crontab: 5 0 * * *'`                                   | `.cnb/workflows/build-alpine.yml` 的 `main`                             | 同 Alpine 手动构建；定时任务不传 `version`，走 Dockerfile 默认的 `alpine:latest`                                                          |
+| `'crontab: 5 1 * * *'`                                   | `.cnb/workflows/build-chromium.yml` 的 `main`                           | 同 Chromium 手动构建；排在 `00:05` 基座之后 1 小时，取当天基座 `latest`                                                                   |
+| `'crontab: 5 2 * * *'`                                   | `.cnb/workflows/build-firefox.yml` 的 `main`                            | 同 Firefox 手动构建；排在 `00:05` 基座之后 2 小时，与 Chromium 错峰                                                                       |
+| `push`                                                   | `.cnb/workflows/{sca,knowledge-base}.yml`                               | SCA 报告、知识库索引；SCA 扫描结果会推企业微信 / 飞书 / 钉钉，见[扫描与评审结果的 IM 通知](#扫描与评审结果的-im-通知)                     |
+| `tag_push`                                               | `.cnb/workflows/knowledge-base.yml`                                     | 知识库索引                                                                                                                                |
+| `issue.open` / `close` / `reopen` / `update` / `comment` | `.cnb/workflows/knowledge-base.yml`                                     | 增量更新知识库（`knowledge:update`），让 Issue 的标题 / 正文 / 标签 / 评论同步进知识库，见下文[知识库](#知识库与-issue-同步)              |
+| `pull_request.target`                                    | `.cnb/workflows/{sca,code-review,cnb-sechook,code-security-config}.yml` | 增量扫描、PR 评论、敏感信息统计、配置校验，结果同样推 IM（同上）                                                                          |
+| `tag_push` / `web_trigger_codewiki`                      | `.cnb/workflows/codewiki.yml`                                           | Code Wiki                                                                                                                                 |
 
 定时任务只在 `main` 顶层键下声明，所以只对默认分支生效；时间按 `Asia/Shanghai` 解释（cron 表达式里直接写北京时间）。定时任务与手动按钮写在同一份 `build-*.yml` 里，用单文件 YAML 锚点复用同一份 job 定义（CNB 的锚点不能跨 `include` 文件）。
 
-三条构建流水线的最后一个 stage 都调用 `.cnb/scripts/announce-build.sh <image>`：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @构建播报员，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
+每个构建事件实际起**三条并行 pipeline**（CNB 的 `runner.tags` 只能配在 pipeline 级，Stage / Job 不支持单独指定节点，所以原生双架构只能拆成三条）：
+
+1. `build-<镜像>-amd64`（`cnb:arch:amd64`）与 `build-<镜像>-arm64`（`cnb:arch:arm64:v8`，cpus 上限 16）各在自己的原生 Runner 上构建，只推 `<alpine 版本>-linux-<arch>`；两条 pipeline 的 registry 缓存按架构分开写；
+2. 两个 build 成功后分别执行 `type: cnb:resolve`（key 各一个），通知 merge；
+3. `build-<镜像>-merge`（`cnb:arch:amd64`）用两个 `type: cnb:await` 等 key 就绪，把两份单架构清单拼成一个 OCI index 写成多架构 `<alpine 版本>`，在 amd64 上冒烟，通过后才提升 `<major.minor>` / `latest`。
+
+任一架构构建失败时对应的 `resolve` 不会执行，await 的死锁检测会让 merge 直接失败，移动标签不会动。合并的清单由脚本直接 `PUT /v2/<repo>/manifests/<tag>`（CNB 制品库不支持 `docker buildx imagetools create`，见[缓存实现](cache-implementation.md)与[Alpine 构建](alpine/build.md)）。
+
+每个镜像的 merge pipeline 最后一个 stage 调用 `.cnb/scripts/announce-build.sh <image>`（两条 build pipeline 不调用）：在固定的 Issue 上刷新当前版本，版本号或软件包版本变化时追加评论并 @构建播报员，周一 / 每月 1 号另发周总结 / 月总结，由 NPC 整理成使用者可读的说明（见下方[构建记录 Issue](#构建记录-issue)）。
 
 ## 按钮、权限与输入
 
@@ -134,18 +142,18 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 
 ## 与 GitHub 侧的差异
 
-| 维度     | CNB                                                         | GitHub Actions                                                                             |
-|----------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------|
-| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`           | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                                    |
-| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports） | `secrets.GITHUB_TOKEN`（Actions 临时签发）                                                 |
-| builder  | `services: docker` 自带多架构 buildx                        | `docker/setup-buildx-action` 现装，amd64 / arm64 两个原生 Runner 并行                      |
-| arm64    | runner 内置 binfmt                                          | `ubuntu-26.04-arm` 原生 Runner，不用 QEMU；merge job 合并两个架构的清单                    |
-| 缓存     | 三个镜像都用 registry 缓存（`<镜像>:buildcache`）           | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 job 互相覆盖                               |
-| 定时任务 | `main` 下 `crontab`，北京时间 00:05 / 01:05 / 02:05         | `on.schedule`，UTC 00:05 / 01:05 / 02:05（= 北京时间 08:05 / 09:05 / 10:05，**不同时刻**） |
-| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章          | `.github/annotation*.json` → Step Summary + artifact                                       |
-| 手动入口 | `web_trigger.yml` 按钮 + 输入项                             | `workflow_dispatch` + inputs                                                               |
+| 维度     | CNB                                                                     | GitHub Actions                                                                             |
+|----------|-------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
+| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`                       | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                                    |
+| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports）             | `secrets.GITHUB_TOKEN`（Actions 临时签发）                                                 |
+| builder  | `services: docker` 自带 buildx，每条 pipeline 只构建本机架构            | `docker/setup-buildx-action` 现装，amd64 / arm64 两个原生 Runner 并行                      |
+| arm64    | `cnb:arch:arm64:v8` 原生 Runner，不用 QEMU；merge pipeline 合并两份清单 | `ubuntu-26.04-arm` 原生 Runner，不用 QEMU；merge job 合并两个架构的清单                    |
+| 缓存     | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 pipeline 互相覆盖       | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 job 互相覆盖                               |
+| 定时任务 | `main` 下 `crontab`，北京时间 00:05 / 01:05 / 02:05                     | `on.schedule`，UTC 00:05 / 01:05 / 02:05（= 北京时间 08:05 / 09:05 / 10:05，**不同时刻**） |
+| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章                    | `.github/annotation*.json` → Step Summary + artifact                                      |
+| 手动入口 | `web_trigger.yml` 按钮 + 输入项                                         | `workflow_dispatch` + inputs                                                               |
 
-标签契约两边一致（`<alpine 版本>` / `<major.minor>` / `latest` + `-linux-{arch}` 派生），但各自构建、digest 不通用。
+标签契约两边一致（`<alpine 版本>` / `<major.minor>` / `latest` + `-linux-{arch}` 单架构标签），但各自构建、digest 不通用。
 
 ## 两份副本的同步
 
@@ -153,18 +161,20 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 
 ## 排错入口
 
-| 症状                               | 常见原因                                                                               | 先看哪里                                             |
-|------------------------------------|----------------------------------------------------------------------------------------|------------------------------------------------------|
-| 点按钮没有任何流水线产生           | `web_trigger.yml` 的 `event` 与 workflow 事件键不一致，或文件没进 `include`            | 按钮定义、`.cnb.yml` 的 `include`                    |
-| 脚本报 version 非法                | 输入不是 `latest` / `3.25` / `3.25.1`（Chromium 侧不接受 digest）                      | 白名单校验的报错输出                                 |
-| `sed: can't read "${DOCKERFILE…}"` | 脚本被当成 import 处理，`${...}` 被改写                                                | `.cnb.yml` 的 `imports` 列表                         |
-| 冒烟失败、`latest` 没更新          | 基座版本前缀、时区、源行数、命令缺失、OCI 标签不符                                     | 冒烟步骤的断言输出                                   |
-| Chromium 报「找不到基座」          | 基座标签不存在，或 `version` 指向尚未构建的版本                                        | 先跑 Alpine 流水线，确认 `<repo>:<alpine 版本>` 存在 |
-| 徽章显示 `unknown`                 | 元数据解析失败（体积记 `-1`）或 digest 未取到                                          | 日志里的「体积解析失败」行                           |
-| 构建记录 Issue 没有新评论          | 常规评论要版本 / 软件包有变化；周/月总结只在周一 / 1 号发；或 `cnb` 命令无 Issue 权限  | 最后一个 stage 日志、`.cnb/settings.yml` 的 npc 导入 |
-| 构建 Issue 完全没动静              | `npc.yml` 未导入或 `NPC_ENABLED` 不是 `true`，stage 的 `if` 把它跳过了                 | `build-*.yml` 的 `if`、`npc.yml` 导入                |
-| IM 通知没发出来                    | webhook / secret 未注入（`WECOM_` / `FEISHU_` / `DINGTALK_` 变量为空），或渲染脚本报错 | `endStages` 里渲染 step 与对应机器人 step 的日志     |
-| 定时任务不生效                     | 定时任务只在 `main` 顶层键下声明，或仓库 60 天无活动被平台停用                         | `.cnb/workflows/build-*.yml`、平台设置               |
+| 症状                                  | 常见原因                                                                               | 先看哪里                                             |
+|---------------------------------------|----------------------------------------------------------------------------------------|------------------------------------------------------|
+| 点按钮没有任何流水线产生              | `web_trigger.yml` 的 `event` 与 workflow 事件键不一致，或文件没进 `include`            | 按钮定义、`.cnb.yml` 的 `include`                    |
+| 脚本报 version 非法                   | 输入不是 `latest` / `3.25` / `3.25.1`（Chromium 侧不接受 digest）                      | 白名单校验的报错输出                                 |
+| `sed: can't read "${DOCKERFILE…}"`   | 脚本被当成 import 处理，`${...}` 被改写                                                | `.cnb.yml` 的 `imports` 列表                         |
+| 冒烟失败、`latest` 没更新             | 基座版本前缀、时区、源行数、命令缺失、OCI 标签不符                                     | 冒烟步骤的断言输出                                   |
+| Chromium 报「找不到基座」             | 基座标签不存在，或 `version` 指向尚未构建的版本                                        | 先跑 Alpine 流水线，确认 `<repo>:<alpine 版本>` 存在 |
+| 徽章显示 `unknown`                    | 元数据解析失败（体积记 `-1`）或 digest 未取到                                          | 日志里的「体积解析失败」行                           |
+| 构建记录 Issue 没有新评论             | 常规评论要版本 / 软件包有变化；周/月总结只在周一 / 1 号发；或 `cnb` 命令无 Issue 权限  | 最后一个 stage 日志、`.cnb/settings.yml` 的 npc 导入 |
+| 构建 Issue 完全没动静                 | `npc.yml` 未导入或 `NPC_ENABLED` 不是 `true`，stage 的 `if` 把它跳过了                 | `build-*.yml` 的 `if`、`npc.yml` 导入                |
+| IM 通知没发出来                       | webhook / secret 未注入（`WECOM_` / `FEISHU_` / `DINGTALK_` 变量为空），或渲染脚本报错 | `endStages` 里渲染 step 与对应机器人 step 的日志     |
+| 定时任务不生效                        | 定时任务只在 `main` 顶层键下声明，或仓库 60 天无活动被平台停用                         | `.cnb/workflows/build-*.yml`、平台设置               |
+| merge 停在「等待 amd64 / arm64 镜像」 | 对应架构的 build pipeline 失败或没跑，`cnb:resolve` 未执行；死锁检测随后让 merge 失败  | 对应 `build-<镜像>-<arch>` pipeline 的日志           |
+| merge 报「找不到 …-linux-amd64」     | 两个 build 解析出的基座版本不一致（`alpine:latest` 恰好在两次解析之间换版）            | 三个 pipeline 日志里的 `STAMP` / `基座` 行           |
 
 ## 相关文档
 

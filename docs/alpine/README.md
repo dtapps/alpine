@@ -34,22 +34,22 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.alpine`。
 
 镜像地址：`docker.cnb.cool/dtapp/alpine`
 
-标签分三层：只有版本标签是构建产物，其余都由它派生或提升，因此同一批标签的 digest 天然一致。**标签就是 alpine 的版本号，不带日期。**
+标签分三层：两个单平台标签是各自架构的构建产物，多架构 `<版本>` 由 merge 把这两份清单拼成一个 index，`<minor>` 与 `latest` 再从它提升，因此同一批多架构标签的 digest 天然一致。**标签就是 alpine 的版本号，不带日期。**
 
-| 标签                 | 何时产生                              | 内容                                               |
-|----------------------|---------------------------------------|----------------------------------------------------|
-| `3.25.1`             | 每次构建只推这一个                    | amd64 + arm64 的 manifest list，同名标签每天被覆盖 |
-| `3.25.1-linux-amd64` | 构建成功后由 `imagetools create` 派生 | amd64 单平台内容，digest 与 index 条目相同         |
-| `3.25.1-linux-arm64` | 同上                                  | arm64 单平台内容，digest 与 index 条目相同         |
-| `3.25`               | 冒烟测试通过后提升                    | 滚动 minor，指向最近一次成功的 `3.25.x` 构建       |
-| `latest`             | 冒烟测试通过后最后提升                | 指向最近一次成功的构建                             |
+| 标签                 | 何时产生                        | 内容                                               |
+|----------------------|---------------------------------|----------------------------------------------------|
+| `3.25.1`             | merge 合并两份单架构清单后      | amd64 + arm64 的 manifest list，同名标签每天被覆盖 |
+| `3.25.1-linux-amd64` | amd64 pipeline 原生构建后直接推 | amd64 单平台镜像，digest 与 index 里对应条目相同   |
+| `3.25.1-linux-arm64` | arm64 pipeline 原生构建后直接推 | arm64 单平台镜像，同上                             |
+| `3.25`               | 冒烟测试通过后提升              | 滚动 minor，指向最近一次成功的 `3.25.x` 构建       |
+| `latest`             | 冒烟测试通过后最后提升          | 指向最近一次成功的构建                             |
 
 版本标签的名字就是解析出来的 `ALPINE_REAL`，即构建时从 `/etc/alpine-release` 读到的实际版本（如 `3.25.1`）。几个关键点：
 
 - `latest` 只会出现在拉取侧与 `FROM` 里，**永远不会进入标签名**：版本号解析失败时构建直接中止，不会带着不知道版本的基座继续
 - **同名标签每天被覆盖是刻意的**：alpine 的版本号就是产品的版本号，再叠日期只会让下游不知道该固定哪一个。代价是「昨天那份」没有标签可指，要固定某一次构建只能按 digest 拉取
 - `3.25.1-linux-*` 同样每天被覆盖，它只解决「只认单平台标签的工具」，不承担留档职责
-- `-linux-*`、`latest`、`3.25` 都不是「再构建一次」：脚本用 `docker buildx imagetools create` 把已有清单挂到新名字上，digest 完全相同，不存在「同名标签内容差一点」的可能
+- `-linux-*` 是各自架构**原生构建**出来的真产物（amd64 在 `cnb:arch:amd64`、arm64 在 `cnb:arch:arm64:v8`，不用 QEMU）；`3.25.1` 由 merge 把这两份清单拼成一个 index（CNB 制品库不支持 `imagetools create`，所以直接调 Registry API `PUT`，不复制层 blob）；`latest` 与 `3.25` 再把清单原文 `PUT` 到新 tag，digest 完全相同，不存在「同名标签内容差一点」的可能
 - `latest` 与 `3.25` 只在冒烟测试通过后提升。六项断言覆盖：`/etc/alpine-release` 前缀等于解析出的版本、`/etc/timezone` 为 `Asia/Shanghai`、`date +%z` 为 `+0800`、`/etc/apk/repositories` 恰好 2 行、`curl`/`drill`/`git`/`nc`/`nslookup` 五个命令可执行、OCI 标签 `version` 等于本次版本标签名。任一项失败脚本 `exit 1`，`3.25` 与 `latest` 停在原地（版本标签此时已指向那份坏产物，但按这两个标签拉的人不受影响）
 - `latest` 与 `3.25` 是「最近一次成功构建」的指针，会被覆盖；要锁死某个产物只能按 digest 拉取，细节见 [镜像与标签](images-and-tags.md)
 
@@ -64,20 +64,20 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.alpine`。
 
 ### 一次构建产出的全部标签（逐条）
 
-| 标签                             | 类型                       | 内容                                                                                        | 什么时候出现       |
-|----------------------------------|----------------------------|---------------------------------------------------------------------------------------------|--------------------|
-| `3.24.3`（通用写法 `<version>`） | 多架构 manifest list       | amd64 + arm64 的产物本体，这次构建唯一的「真」标签                                          | 每次构建，最先推   |
-| `3.24`（通用写法 `<minor>`）     | 多架构 manifest list，别名 | 从最新的 `3.24.x` 提升，滚动 minor                                                          | 冒烟通过后提升     |
-| `latest`                         | 多架构 manifest list，别名 | 最近一次成功构建                                                                            | 冒烟通过后最后提升 |
-| `3.24.3-linux-amd64`             | 单平台清单                 | `3.24.3` 里 amd64 的那一份，digest 与 index 条目一致                                        | 构建后立即派生     |
-| `3.24.3-linux-arm64`             | 单平台清单                 | `3.24.3` 里 arm64 的那一份                                                                  | 同上               |
-| `buildcache`                     | registry 缓存清单          | 构建缓存，不是镜像本体；CNB 读写 `<镜像>:buildcache`，GitHub 按架构拆成 `buildcache-<arch>` | 首次构建后出现     |
+| 标签                             | 类型                       | 内容                                                                       | 什么时候出现         |
+|----------------------------------|----------------------------|----------------------------------------------------------------------------|----------------------|
+| `3.24.3`（通用写法 `<version>`） | 多架构 manifest list       | amd64 + arm64 的产物本体，由 merge 把两份单架构清单拼成 index              | 两个架构都构建成功后 |
+| `3.24`（通用写法 `<minor>`）     | 多架构 manifest list，别名 | 从最新的 `3.24.x` 提升，滚动 minor                                         | 冒烟通过后提升       |
+| `latest`                         | 多架构 manifest list，别名 | 最近一次成功构建                                                           | 冒烟通过后最后提升   |
+| `3.24.3-linux-amd64`             | 单平台清单                 | amd64 pipeline 原生构建的产物，digest 与 index 条目一致                    | amd64 构建完成即推   |
+| `3.24.3-linux-arm64`             | 单平台清单                 | arm64 pipeline 原生构建的产物，同上                                        | arm64 构建完成即推   |
+| `buildcache-<arch>`              | registry 缓存清单          | 构建缓存，不是镜像本体；按架构拆成 `buildcache-amd64` / `buildcache-arm64` | 首次构建后出现       |
 
 三点说明：
 
 - `3.24.3`、`3.24`、`latest` 三个名字指向**同一个 digest**（后两个是提升出来的别名），所以列表里它们的大小完全相同，不是重复构建。
-- 单平台标签不是重新构建的产物，只是给 index 里的条目挂了个名字；在错误架构上拉会失败，跨架构请用 `3.24.3` / `latest`。
-- 本镜像没有变体维度；`buildcache` 是 registry 缓存清单，不是可拉取的镜像标签，Chromium 镜像同样有自己的一条。
+- 单平台标签是各自架构原生构建的产物，不是从 index 里「复制」出来的；在错误架构上拉会失败，跨架构请用 `3.24.3` / `latest`。
+- 本镜像没有变体维度；`buildcache-<arch>` 是 registry 缓存清单，不是可拉取的镜像标签，Chromium 镜像同样有自己的一套。
 
 ### 制品库列表里的标签与数字怎么读
 
@@ -114,14 +114,14 @@ FROM docker.cnb.cool/dtapp/alpine:latest
 - 手动：仓库页面 → 流水线 → 点击「打包 Alpine 镜像（多架构 amd64 + arm64）」按钮。`version` 可留空（等价于 `latest`，跟随上游），也可填 `3.25`、`3.25.1` 或 `3.25.1@sha256:<64 位 hex>`
 - 定时：CNB 每天 `00:05`（Asia/Shanghai）自动构建；GitHub 侧为 UTC `00:05`（= 北京 `08:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。**定时任务没有按钮输入，`version` 传不了**，等价于留空：走 `Dockerfile` 默认的 `alpine:latest`，自动跟随上游补丁与小版本；想钉某个版本（`3.25` / `3.25.1` / digest）只能手动点按钮。
 
-CNB 侧一次 `docker buildx build --platform linux/amd64,linux/arm64 --push` 直接产出多架构 manifest list，单平台标签与 `latest` 都是在这之后用 `imagetools create` 从版本标签派生的，不存在「先构建、再等两条都完成、最后合并清单」的时序问题，也不需要额外的合并任务。GitHub 侧改用 `ubuntu-26.04`（amd64）与 `ubuntu-26.04-arm`（arm64）两个原生 Runner 并行构建单架构，再由 merge job 合并清单、冒烟并提升标签，不用 QEMU（见 [GitHub 构建方式](../github.md#构建方式两个原生-runner--merge)）。两侧的 registry 缓存：CNB 读写 `<镜像>:buildcache`，GitHub 按架构拆成 `<镜像>:buildcache-<arch>`；装包层的失效点是 APK 索引指纹，索引不变就命中，任何包升级就重跑 `apk add`，所以「重建 = 刷新依赖」仍然成立，但没变化时不再白装一遍。机制见[缓存实现](../cache-implementation.md)。
+CNB 侧同一个事件并行起三条 pipeline：`build-alpine-amd64`（`cnb:arch:amd64`）与 `build-alpine-arm64`（`cnb:arch:arm64:v8`）各自原生构建一个架构、直接推 `<版本>-linux-<arch>`，成功后各 `cnb:resolve` 一个 key；`build-alpine-merge` 用两个 `cnb:await` 等齐后把两份清单拼成多架构 `<版本>`（直接 `PUT` 一个 OCI index，制品库不支持 `imagetools create`），冒烟通过才提升 `<minor>` / `latest`。全程不用 QEMU。任一架构失败时它的 `resolve` 不执行，merge 等不到 key、被死锁检测终止，`latest` 不提升。GitHub 侧同样用 `ubuntu-26.04`（amd64）与 `ubuntu-26.04-arm`（arm64）两个原生 Runner 并行构建单架构，再由 merge job 合并清单、冒烟并提升标签（见 [GitHub 构建方式](../github.md#构建方式两个原生-runner--merge)）。两侧的 registry 缓存都按架构拆成 `<镜像>:buildcache-<arch>`；装包层的失效点是 APK 索引指纹，索引不变就命中，任何包升级就重跑 `apk add`，所以「重建 = 刷新依赖」仍然成立，但没变化时不再白装一遍。机制见[缓存实现](../cache-implementation.md)。
 
 相关配置：
 
 - `.cnb/workflows/build-alpine.yml` —— 手动按钮触发的流水线（事件名 `web_trigger_build_alpine`）
 - `.cnb/web_trigger.yml` —— 按钮名称、权限与 `version` 输入项
 - `.cnb.yml` —— `include` 列表与定时任务
-- `.cnb/scripts/build-alpine.sh` —— 实际执行的构建、派生、冒烟与提升逻辑
+- `.cnb/scripts/build-alpine.sh` —— 实际执行的构建、合并、冒烟与提升逻辑
 
 `version` 的处理规则（见脚本开头）：留空或 `latest` = 跟随上游；`3.25` = 跟随该分支补丁；`3.25.1` = 钉死 patch；`3.25.1@sha256:<64 位 hex>` = 位级复现。其它输入（`v3.25`、`3.25/`、超长串等）一律打印原因并 `exit 1`。白名单比「清洗掉危险字符」可靠：它同时保证 `FROM` 引用不被注入，并把「跟随最新 / 跟随分支 / 钉死 / 位级复现」变成四种显式输入。
 

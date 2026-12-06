@@ -1,11 +1,27 @@
-# job 定义锚点：手动按钮与定时任务共用同一份 job，CNB 锚点只在单文件内有效，
-# 所以把定时任务的 crontab 事件也放到本文件（见下方 main），不要搬到 .cnb.yml。
-.build_chromium: &build_chromium
-  name: build-chromium
+# ===================================================================
+# CNB：原生 amd64 + arm64 并行构建，再合并多架构清单（Chromium）
+#
+#   amd64 pipeline（cnb:arch:amd64）    → 推 <alpine 版本>-linux-amd64
+#   arm64 pipeline（cnb:arch:arm64:v8） → 推 <alpine 版本>-linux-arm64
+#   merge pipeline（cnb:arch:amd64）    → 等两个架构就绪，合并成 <alpine 版本>，
+#                                         冒烟 + 基座标签校验通过后提升 minor / latest
+#
+# 三条 pipeline 由同一事件触发、并行启动；build 侧用 cnb:resolve 通知，
+# merge 侧用 cnb:await 等待。一个 key 只能 resolve 一次，所以两个架构各用一个 key。
+# 任一架构构建失败时 resolve 不会执行，死锁检测会让 merge 直接失败。
+#
+# 依赖 build-alpine.yml 的产物：Chromium 基于本仓库构建的 Alpine 基础镜像。
+# 手动触发时若同版本基座还不存在，构建会直接失败并提示先跑 build-alpine，
+# 不会退回官方 alpine。产物推到 <registry>/<仓库 slug>/chromium，
+# 不碰 Alpine 基础镜像的标签。
+# ===================================================================
+
+.build_chromium_amd64: &build_chromium_amd64
+  name: build-chromium-amd64
   runner:
-    tags: cnb:arch:amd64 # 指定 Runner 必须有这个标签
+    tags: cnb:arch:amd64 # 原生 amd64 Runner
     # cpus: 64 # chromium 构建明显更吃资源，需要时在这里调
-  # CNB 的 docker 服务默认已支持多架构 buildx，无需 options.rootlessBuildkitd
+  # CNB 的 docker 服务自带 buildx
   services:
     - docker # 启用 Docker 服务（用于 docker buildx/push）
   # 远程 import 是可变引用：main 一改 CI 行为就变，PR 里看不到，也无法审计。
@@ -13,11 +29,66 @@
   # commit（https://cnb.cool/dtapp/envs/-/blob/<40 位 sha>/docker.yml）。
   imports:
     - https://cnb.cool/dtapp/envs/-/blob/main/docker.yml # 引入环境变量/配置
-    # NPC 开关密钥：提供 NPC_ENABLED，供「发布构建评论」stage 的 if 判断是否执行。
+    # NPC 开关密钥：提供 NPC_ENABLED，供 merge 里「发布构建评论」stage 判断是否执行。
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
     # 不要把 .cnb/scripts/build-chromium.sh 放进 imports（${...} 会被改写）
+  env:
+    STAGE: build
+    ARCH: amd64
   stages:
-    - name: 构建并推送多架构镜像
+    - name: 构建并推送 amd64 镜像
+      script: |
+        source .cnb/scripts/build-chromium.sh
+    # 构建成功后再通知 merge；失败时这一步不会执行，await 侧会被死锁检测终止。
+    - name: 通知合并流水线（amd64 就绪）
+      type: cnb:resolve
+      options:
+        key: build-chromium-amd64
+
+.build_chromium_arm64: &build_chromium_arm64
+  name: build-chromium-arm64
+  runner:
+    tags: cnb:arch:arm64:v8 # 原生 arm64/v8 Runner（cpus 上限 16）
+  services:
+    - docker
+  imports:
+    - https://cnb.cool/dtapp/envs/-/blob/main/docker.yml
+    - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
+  env:
+    STAGE: build
+    ARCH: arm64
+  stages:
+    - name: 构建并推送 arm64 镜像
+      script: |
+        source .cnb/scripts/build-chromium.sh
+    - name: 通知合并流水线（arm64 就绪）
+      type: cnb:resolve
+      options:
+        key: build-chromium-arm64
+
+.build_chromium_merge: &build_chromium_merge
+  name: build-chromium-merge
+  runner:
+    tags: cnb:arch:amd64
+  services:
+    - docker
+  imports:
+    - https://cnb.cool/dtapp/envs/-/blob/main/docker.yml
+    - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
+  env:
+    STAGE: merge
+  stages:
+    - name: 等待 amd64 镜像
+      type: cnb:await
+      options:
+        key: build-chromium-amd64
+    - name: 等待 arm64 镜像
+      type: cnb:await
+      options:
+        key: build-chromium-arm64
+    # 合并两份单架构清单为多架构 <版本>，冒烟 + 基座标签校验通过后提升 minor / latest，
+    # 并写出 .cnb/annotation-chromium.json 供后续两步使用。
+    - name: 合并清单、冒烟并提升标签
       script: |
         source .cnb/scripts/build-chromium.sh
     # 元数据键全部带 chromium_ 前缀：同一个 commit 上还有 Alpine 基础镜像的
@@ -46,35 +117,28 @@
 
 '**':
   # 手动按钮：通过页面自定义按钮触发（web_trigger_build_chromium）。
-  # 依赖 build-alpine.yml 的产物：Chromium 基于本仓库构建的 Alpine 基础镜像。
-  # 定时任务排在 00:05 之后（01:05，间隔 1 小时）；手动触发时若同版本基座还不存在，构建会
-  # 直接失败并提示先跑 build-alpine，不会退回官方 alpine。
-  # 这条流水线只构建 chromium，产物推到 <registry>/<仓库 slug>/chromium，
-  # 不碰 Alpine 基础镜像的标签。
-  # 只发布一个中性镜像：标签与 Alpine 基础镜像同一套契约（<alpine 版本> /
-  # <major.minor> / latest 与 <版本>-linux-{amd64,arm64}）。单平台标签从同一份
-  # manifest list 派生，冒烟与基座标签校验通过后才提升 latest / minor。
+  # 依赖 build-alpine.yml 的产物；定时任务排在 00:05 之后（01:05），手动触发时若
+  # 同版本基座还不存在，构建会直接失败并提示先跑 build-alpine。
+  # 标签与 Alpine 基础镜像同一套契约（<alpine 版本> / <major.minor> / latest 与
+  # <版本>-linux-{amd64,arm64}）。latest / minor 只在基座同名标签已指向本次基座
+  # digest 时提升，所以 chromium 永远不会跑到基座前面。
   # -cjk / -headless 不再发布；需要时用 WITH_CJK=1 / Dockerfile.headless 自行派生。
   web_trigger_build_chromium:
-    - *build_chromium
+    - *build_chromium_amd64
+    - *build_chromium_arm64
+    - *build_chromium_merge
 
 main:
   # 每天 01:05（Asia/Shanghai）执行，必须排在 00:05 的 Alpine 基础镜像之后，
   # 与手动按钮共用上面的 job 定义。
-  # 中间留 1 小时给基座构建与 latest 提升：Chromium 的基座就是 Alpine 流水线
-  # 产出的 dtapp/alpine:latest。错峰同时避免 chromium 多架构构建与基座
-  # 构建抢 runner 和制品库带宽。
-  #
-  # 标签与基座同一套契约：<alpine 版本> / <major.minor> / latest 与
-  # <版本>-linux-{amd64,arm64}；版本号从基座容器里解析，不是入参。
-  # latest / minor 只在 dtapp/alpine 的同名标签已指向本次基座 digest 时提升，
-  # 所以 chromium 永远不会跑到基座前面。
+  # 中间留 1 小时给基座构建、合并与 latest 提升：Chromium 的基座就是 Alpine
+  # 流水线产出的 dtapp/alpine:latest。错峰同时避免 chromium 构建与基座构建
+  # 抢 runner 和制品库带宽。
   #
   # 定时任务没有按钮输入，所以两个输入都不传，等价于：
   #   version=latest                 → 基座取 dtapp/alpine:latest（00:05 产出）
   #   expected_chromium_major=空      → 不校验，跟随上游最新 Chromium 主版本
-  # 上游在分支内换 Chromium 主版本时构建正常跟随、不会失败；只有手动填了
-  # expected_chromium_major=<旧主版本> 做显式校验时，上游升级才会让构建红——
-  # 这时改填新版本号或 any 即可。
   'crontab: 5 1 * * *':
-    - *build_chromium
+    - *build_chromium_amd64
+    - *build_chromium_arm64
+    - *build_chromium_merge

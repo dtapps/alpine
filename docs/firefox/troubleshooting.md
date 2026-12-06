@@ -81,7 +81,7 @@ Firefox 镜像还有一类特有表现：索引拉取通过但 `apk add` 阶段�
 
 ### buildx bootstrap 失败
 
-不要自建 builder。CNB 的 `services: docker` 默认已内置可做多架构的 buildx builder：
+不要自建 builder。CNB 的 `services: docker` 默认已内置 buildx（每条 pipeline 只构建本机架构，不需要 QEMU）：
 
 ```bash
 docker buildx version
@@ -113,7 +113,7 @@ docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTR
 | `latest`、`<major.minor>`、`<alpine 版本>` | amd64 + arm64  | 含两个平台条目的 manifest list        |
 | `<版本>-linux-amd64`、`<版本>-linux-arm64` | 单一平台       | 直接指向该架构的镜像清单，含 `layers` |
 
-单平台标签从 manifest list 里取出该架构的 digest 直接改写而来（CNB 用 registry API 原样 `PUT`，GitHub 用 `imagetools create`），**不再是**带 attestation 的 index：
+单平台标签是该架构 build pipeline 直接推送的产物（构建时关掉了 attestation；GitHub 侧的 merge 会再用 `imagetools create` 把它指到同一份 digest），**不再是**带 attestation 的 index：
 
 ```bash
 # 有 layers 就说明拿到的是镜像清单
@@ -180,7 +180,7 @@ docker buildx imagetools inspect "docker.cnb.cool/dtapp/alpine/firefox@${PLATFOR
 
 | 方式                                   | 适合                                               |
 |----------------------------------------|----------------------------------------------------|
-| 命令行直接传 `firefox --headless …`    | 一次性排查，或脚本里参数各不相同（推荐）           |
+| 命令行直接传 `firefox --headless …`   | 一次性排查，或脚本里参数各不相同（推荐）           |
 | `-e MOZ_HEADLESS=1` + 命令行任务参数   | 不想每次都写 `--headless`，又不想改镜像            |
 | 自建 `FROM` 派生镜像 + `tini` 当 PID 1 | 不想每次拼命令行；`docker run <自建镜像>` 就直接跑 |
 
