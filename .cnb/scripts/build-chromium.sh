@@ -10,10 +10,10 @@
 # 产物路径：<registry>/<仓库 slug>/chromium
 #
 # 标签与 Alpine 基础镜像同一套契约 —— 标签里的版本号来自基座，不是入参：
-#   <alpine 版本>               本次基座的实际版本（如 3.25.1），构建阶段直接推送
+#   <alpine 版本>               本次基座的实际版本（如 3.25.1），merge 阶段合成后推送
 #   <major.minor>               滚动 minor（如 3.25），冒烟通过且基座对齐后提升
 #   latest                      最近一次成功构建，规则同上
-#   <alpine 版本>-linux-amd64   从同一份 manifest list 派生的单平台标签
+#   <alpine 版本>-linux-amd64   该架构 build pipeline 原生构建后直接推送
 #   <alpine 版本>-linux-arm64   同上
 #
 # 设计约束（改之前先读，六条互相牵制）：
@@ -48,7 +48,7 @@ EPOCH_DATE="1970-01-01T00:00:00Z"
 # 基座由另一条流水线产出：手动触发时最多等 5 分钟（20 × 15s）
 BASE_WAIT_ATTEMPTS=20
 BASE_WAIT_SECONDS=15
-# registry 缓存：每个镜像用自己的 <镜像>:buildcache，不和上游/下游共用
+# registry 缓存：每个镜像用自己的 <镜像>:buildcache-<arch>，不和其他镜像/架构共用
 CACHE_REF_SUFFIX="buildcache"
 CACHE_MODE="min"
 # 构建公告跟踪的关键包：浏览器本体 + 显式安装项 + 安全敏感的传递依赖。
@@ -91,7 +91,7 @@ else
 fi
 
 # ---------- CACHE 开关 ----------
-# on（默认）：读写 <镜像>:buildcache；off：--no-cache 全量重建。
+# on（默认）：读写 <镜像>:buildcache-<arch>；off：--no-cache 全量重建。
 # 缓存解析失败时脚本会自动把本次降级成 off，不会带着空键去读旧缓存。
 CACHE="${CACHE:-on}"
 case "${CACHE}" in
@@ -376,9 +376,11 @@ info "基座        ${BASE_VERSION_REF}@${BASE_DIGEST}"
 # ---------- 4.5 解析 APK 索引指纹（缓存击穿点） ----------
 # 装包层的缓存键里会带这个值。索引不变 → 命中；任何包升级 → 重跑 apk add。
 # 解析失败就把本次降级成 CACHE=off：宁可全量重建，也不读可能过期的缓存。
-APK_INDEX_DIGEST="disabled"
-if [ "${CACHE}" = "on" ]; then
-  info "解析 APK 仓库索引指纹（缓存击穿点）"
+# 只在 build 阶段解析：两个架构各解析自己那份 APKINDEX，merge 阶段不构建，
+# 写进元数据的值是 per-arch 标记（而不是某一个架构的指纹，免得误导）。
+APK_INDEX_DIGEST="per-arch"
+if [ "${STAGE}" = "build" ] && [ "${CACHE}" = "on" ]; then
+  info "解析 APK 仓库索引指纹（缓存击穿点，linux/${ARCH}）"
   APK_INDEX_DIGEST="$(resolve_apk_index_digest "${BASE_VERSION_REF}@${BASE_DIGEST}")"
   if [ -z "${APK_INDEX_DIGEST}" ]; then
     warn "APK 索引解析失败，本次关闭缓存（全量重建）"
@@ -472,6 +474,7 @@ REG_HOST="${IMAGE%%/*}"
 REPO_PATH="${IMAGE#*/}"
 OCI_ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
 INDEX_MEDIA="application/vnd.oci.image.index.v1+json"
+DOCKER_MANIFEST_MEDIA="application/vnd.docker.distribution.manifest.v2+json"
 
 # /v2/ 的 Www-Authenticate 给出 Bearer realm/service，用 docker login 的同一组凭证换 token。
 registry_auth() (
@@ -600,6 +603,15 @@ info "合并 ${IMAGE}:${STAMP}"
 info "  amd64 ${ENTRY_AMD64}"
 info "  arm64 ${ENTRY_ARM64}"
 
+# 外层清单的 mediaType 跟子清单走：两个架构都是 Docker v2 镜像清单时写 manifest list，
+# 其余写 OCI index —— 与 GitHub 侧 imagetools create 的判定一致，不产出
+# 「OCI index 指向 Docker v2 子清单」这种混合形状。
+case "${ENTRY_AMD64} ${ENTRY_ARM64}" in
+  *"${DOCKER_MANIFEST_MEDIA}"*"${DOCKER_MANIFEST_MEDIA}"*)
+    INDEX_MEDIA="application/vnd.docker.distribution.manifest.list.v2+json"
+    ;;
+esac
+
 MERGE_TMP="$(mktemp -d)"
 {
   printf '{"schemaVersion":2,"mediaType":"%s","manifests":[' "${INDEX_MEDIA}"
@@ -608,9 +620,12 @@ MERGE_TMP="$(mktemp -d)"
   printf ']}\n'
 } >"${MERGE_TMP}/index.json"
 
-INDEX_DIGEST="$(put_manifest_body "${STAMP}" "${MERGE_TMP}/index.json" "${INDEX_MEDIA}")" \
+put_manifest_body "${STAMP}" "${MERGE_TMP}/index.json" "${INDEX_MEDIA}" >/dev/null \
   || die "合并 ${IMAGE}:${STAMP} 失败（Registry API PUT）"
-[ -n "${INDEX_DIGEST}" ] || die "合并 ${IMAGE}:${STAMP} 后没有返回 digest"
+# digest 统一从制品库读回来：PUT 响应里没有 Docker-Content-Digest 时不会拿到 unknown。
+INDEX_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}" \
+  --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
+[ -n "${INDEX_DIGEST}" ] || die "合并 ${IMAGE}:${STAMP} 后读不到 digest"
 for arch in amd64 arm64; do
   [ -n "$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")" ] \
     || die "合并后的 ${IMAGE}:${STAMP} 缺少 linux/${arch} 条目"

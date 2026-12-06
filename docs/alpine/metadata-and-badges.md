@@ -26,21 +26,21 @@
 }
 ```
 
-| key                  | 语义                                  | 来源                                                                      |
-|----------------------|---------------------------------------|---------------------------------------------------------------------------|
-| `image_digest`       | 本次构建的 index 摘要                 | `imagetools inspect ${IMAGE}:${STAMP} --format '{{.Manifest.Digest}}'`    |
-| `image_digest_short` | 去掉 `sha256:` 后的前 12 位           | 上面的 digest，只用于徽章                                                 |
-| `image_version`      | 本次构建的版本标签名                  | 解析出的 `ALPINE_REAL`，如 `3.25.1`                                       |
-| `alpine_version`     | 解析出的基座实际版本（不是 `latest`） | 一次性容器里 `cat /etc/alpine-release`，去掉 `-rN` 后缀                   |
-| `base_image`         | 构建时用的基座引用                    | `FROM` 用的那个值，`alpine:${ALPINE_REF}`，默认即 `alpine:latest`         |
-| `base_digest`        | 当时基座引用的 index digest           | `imagetools inspect alpine:${ALPINE_REF} --format '{{.Manifest.Digest}}'` |
-| `apk_index_digest`   | APK 仓库索引的 sha256，装包层击穿点   | 一次性容器里 `apk update` 后对 `/var/cache/apk/APKINDEX.*` 求 `sha256`    |
-| `apk_versions`       | 已装软件包版本明细（`name=version`）  | 产物容器里读 `/lib/apk/db/installed` 的 `P:` / `V:` 行，空格分隔、单行    |
-| `cache`              | 本次是否使用 registry 缓存            | `on` / `off`；索引解析失败时脚本自动降级成 `off`                          |
-| `image_size`         | amd64 单平台压缩体积                  | 该平台镜像清单里各 layer 之和加 config 的 `size`                          |
-| `image_size_arm64`   | arm64 单平台压缩体积                  | 同上                                                                      |
-| `built_at`           | 本次**实际构建时刻**（UTC）           | `date -u +%Y-%m-%dT%H:%M:%SZ`                                             |
-| `source_date`        | git 提交时间，进镜像的 `created` 标签 | `git log -1 --format=%cI`，取不到回落 `1970-01-01T00:00:00Z`              |
+| key                  | 语义                                  | 来源                                                                                                            |
+|----------------------|---------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `image_digest`       | 本次构建的 index 摘要                 | `imagetools inspect ${IMAGE}:${STAMP} --format '{{.Manifest.Digest}}'`                                          |
+| `image_digest_short` | 去掉 `sha256:` 后的前 12 位           | 上面的 digest，只用于徽章                                                                                       |
+| `image_version`      | 本次构建的版本标签名                  | 解析出的 `ALPINE_REAL`，如 `3.25.1`                                                                             |
+| `alpine_version`     | 解析出的基座实际版本（不是 `latest`） | 一次性容器里 `cat /etc/alpine-release`，去掉 `-rN` 后缀                                                         |
+| `base_image`         | 构建时用的基座引用                    | `FROM` 用的那个值，`alpine:${ALPINE_REF}`，默认即 `alpine:latest`                                               |
+| `base_digest`        | 当时基座引用的 index digest           | `imagetools inspect alpine:${ALPINE_REF} --format '{{.Manifest.Digest}}'`                                       |
+| `apk_index_digest`   | APK 仓库索引的 sha256，装包层击穿点   | build 阶段一次性容器里 `apk update` 后对 `/var/cache/apk/APKINDEX.*` 求 `sha256`（按架构）；merge 写 `per-arch` |
+| `apk_versions`       | 已装软件包版本明细（`name=version`）  | 产物容器里读 `/lib/apk/db/installed` 的 `P:` / `V:` 行，空格分隔、单行                                          |
+| `cache`              | 本次是否使用 registry 缓存            | `on` / `off`；索引解析失败时脚本自动降级成 `off`                                                                |
+| `image_size`         | amd64 单平台压缩体积                  | 该平台镜像清单里各 layer 之和加 config 的 `size`                                                                |
+| `image_size_arm64`   | arm64 单平台压缩体积                  | 同上                                                                                                            |
+| `built_at`           | 本次**实际构建时刻**（UTC）           | `date -u +%Y-%m-%dT%H:%M:%SZ`                                                                                   |
+| `source_date`        | git 提交时间，进镜像的 `created` 标签 | `git log -1 --format=%cI`，取不到回落 `1970-01-01T00:00:00Z`                                                    |
 
 ## 与其他镜像的差异
 

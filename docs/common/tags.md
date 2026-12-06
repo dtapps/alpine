@@ -29,12 +29,14 @@
 
 单平台标签由该架构的构建**直接推送**，不是从多架构清单再派生一遍；merge 只负责合成 `<版本>`：
 
-| 平台   | 产生方式                                                                                      |
-|--------|-----------------------------------------------------------------------------------------------|
-| CNB    | `build-<镜像>-<arch>` pipeline 构建后直接 `--push` 到 `<版本>-linux-<arch>`                   |
-| GitHub | 同上；merge job 会再用 `imagetools create` 把它指向合并后 index 里的同一份 digest（3 次重试） |
+| 平台   | 产生方式                                                                    |
+|--------|-----------------------------------------------------------------------------|
+| CNB    | `build-<镜像>-<arch>` pipeline 构建后直接 `--push` 到 `<版本>-linux-<arch>` |
+| GitHub | 同上；merge job 只校验它与合并后 index 的条目 digest 一致，不重打标签       |
 
 两侧结果一致：单平台标签背后的 digest 与多架构 index 中对应条目相同。核对方式就是比较两处 digest；不一致说明两个架构的构建产物版本不一致（例如一条 build 失败后只重跑了另一条）。
+
+多架构清单的 mediaType 跟子清单走：两个子清单都是 Docker v2 时写 Docker manifest list，其余写 OCI index（CNB 侧由脚本按子清单的 `Content-Type` 判定，GitHub 侧由 `imagetools create` 决定）。两种形状 `docker pull` 都能解析。
 
 单平台标签只承诺那一个架构：在 arm64 上拉 `*-linux-amd64` 会失败。跨架构场景用 `<版本>` / `latest`。
 

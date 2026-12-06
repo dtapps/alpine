@@ -113,7 +113,7 @@ docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTR
 | `latest`、`<major.minor>`、`<alpine 版本>` | amd64 + arm64  | 含两个平台条目的 manifest list        |
 | `<版本>-linux-amd64`、`<版本>-linux-arm64` | 单一平台       | 直接指向该架构的镜像清单，含 `layers` |
 
-单平台标签是该架构 build pipeline 直接推送的产物（构建时关掉了 attestation；GitHub 侧的 merge 会再用 `imagetools create` 把它指到同一份 digest），**不再是**带 attestation 的 index：
+单平台标签是该架构 build pipeline 直接推送的产物（构建时关掉了 attestation），merge 只做校验、不重打，**不再是**带 attestation 的 index：
 
 ```bash
 # 有 layers 就说明拿到的是镜像清单

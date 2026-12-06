@@ -63,7 +63,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 
 1. `build-<镜像>-amd64`（`cnb:arch:amd64`）与 `build-<镜像>-arm64`（`cnb:arch:arm64:v8`，cpus 上限 16）各在自己的原生 Runner 上构建，只推 `<alpine 版本>-linux-<arch>`；两条 pipeline 的 registry 缓存按架构分开写；
 2. 两个 build 成功后分别执行 `type: cnb:resolve`（key 各一个），通知 merge；
-3. `build-<镜像>-merge`（`cnb:arch:amd64`）用两个 `type: cnb:await` 等 key 就绪，把两份单架构清单拼成一个 OCI index 写成多架构 `<alpine 版本>`，在 amd64 上冒烟，通过后才提升 `<major.minor>` / `latest`。
+3. `build-<镜像>-merge`（`cnb:arch:amd64`）用两个 `type: cnb:await` 等 key 就绪，把两份单架构清单拼成一个多架构清单、写成 `<alpine 版本>`，在 amd64 上冒烟，通过后才提升 `<major.minor>` / `latest`。
 
 任一架构构建失败时对应的 `resolve` 不会执行，await 的死锁检测会让 merge 直接失败，移动标签不会动。合并的清单由脚本直接 `PUT /v2/<repo>/manifests/<tag>`（CNB 制品库不支持 `docker buildx imagetools create`，见[缓存实现](cache-implementation.md)与[Alpine 构建](alpine/build.md)）。
 

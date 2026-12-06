@@ -27,22 +27,22 @@
 }
 ```
 
-| key                           | 语义                                      | 来源                                                                          |
-|-------------------------------|-------------------------------------------|-------------------------------------------------------------------------------|
-| `chromium_image_ref`          | 镜像地址（不含标签）                      | 脚本里的 `${IMAGE}`                                                           |
-| `chromium_image_version`      | 本次产物的 Alpine 版本                    | 从基座容器读出的实际版本（如 `3.25.1`）                                       |
-| `chromium_image_digest`       | `<alpine 版本>` 多架构 index 摘要         | `imagetools inspect` 的 `Digest:` 行，取不到则退回模板 `{{.Manifest.Digest}}` |
-| `chromium_image_digest_short` | 去掉 `sha256:` 后的前 12 位               | 上面的 digest，只用于徽章                                                     |
-| `chromium_image_size`         | amd64 单平台压缩体积                      | 多架构 index 里 amd64 清单的 config 与各 layer 的 `size` 合计                 |
-| `chromium_image_size_arm64`   | arm64 单平台压缩体积                      | 同上，换 arm64                                                                |
-| `chromium_base_image`         | 本次构建叠的基座引用                      | 脚本解析出的 `<仓库 slug>:<alpine 版本>`                                      |
-| `chromium_base_digest`        | 基座多架构 index 的完整摘要               | `imagetools inspect <基座> --format '{{.Manifest.Digest}}'`                   |
-| `chromium_apk_index_digest`   | APK 仓库索引的 sha256，装包层击穿点       | 基座容器里 `apk update` 后对 `/var/cache/apk/APKINDEX.*` 求 `sha256`          |
-| `chromium_apk_versions`       | 关键软件包版本明细（单行 `name=version`） | 产物容器里读 `/lib/apk/db/installed`，按脚本里的关键包清单过滤                |
-| `chromium_cache`              | 本次是否使用 registry 缓存                | `on` / `off`；索引解析失败时脚本会自动降级成 `off`                            |
-| `chromium_version`            | 镜像内 Chromium 的精确版本                | `docker run … chromium --version`，取输出第二列                              |
-| `chromium_built_at`           | UTC 构建时间                              | `date -u +%Y-%m-%dT%H:%M:%SZ`                                                 |
-| `revision`                    | 构建对应的提交 SHA                        | `CNB_COMMIT` / `GITHUB_SHA`                                                   |
+| key                           | 语义                                      | 来源                                                                                                          |
+|-------------------------------|-------------------------------------------|---------------------------------------------------------------------------------------------------------------|
+| `chromium_image_ref`          | 镜像地址（不含标签）                      | 脚本里的 `${IMAGE}`                                                                                           |
+| `chromium_image_version`      | 本次产物的 Alpine 版本                    | 从基座容器读出的实际版本（如 `3.25.1`）                                                                       |
+| `chromium_image_digest`       | `<alpine 版本>` 多架构 index 摘要         | `imagetools inspect` 的 `Digest:` 行，取不到则退回模板 `{{.Manifest.Digest}}`                                 |
+| `chromium_image_digest_short` | 去掉 `sha256:` 后的前 12 位               | 上面的 digest，只用于徽章                                                                                     |
+| `chromium_image_size`         | amd64 单平台压缩体积                      | 多架构 index 里 amd64 清单的 config 与各 layer 的 `size` 合计                                                 |
+| `chromium_image_size_arm64`   | arm64 单平台压缩体积                      | 同上，换 arm64                                                                                                |
+| `chromium_base_image`         | 本次构建叠的基座引用                      | 脚本解析出的 `<仓库 slug>:<alpine 版本>`                                                                      |
+| `chromium_base_digest`        | 基座多架构 index 的完整摘要               | `imagetools inspect <基座> --format '{{.Manifest.Digest}}'`                                                   |
+| `chromium_apk_index_digest`   | APK 仓库索引的 sha256，装包层击穿点       | build 阶段基座容器里 `apk update` 后对 `/var/cache/apk/APKINDEX.*` 求 `sha256`（按架构）；merge 写 `per-arch` |
+| `chromium_apk_versions`       | 关键软件包版本明细（单行 `name=version`） | 产物容器里读 `/lib/apk/db/installed`，按脚本里的关键包清单过滤                                                |
+| `chromium_cache`              | 本次是否使用 registry 缓存                | `on` / `off`；索引解析失败时脚本会自动降级成 `off`                                                            |
+| `chromium_version`            | 镜像内 Chromium 的精确版本                | `docker run … chromium --version`，取输出第二列                                                              |
+| `chromium_built_at`           | UTC 构建时间                              | `date -u +%Y-%m-%dT%H:%M:%SZ`                                                                                 |
+| `revision`                    | 构建对应的提交 SHA                        | `CNB_COMMIT` / `GITHUB_SHA`                                                                                   |
 
 ## 为什么单独记 Chromium 版本
 

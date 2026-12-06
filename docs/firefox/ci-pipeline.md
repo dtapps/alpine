@@ -31,7 +31,7 @@
 | 4  | buildx 自检             | `version` / `inspect`，探测是否支持 `--provenance`                                                             |
 | 5  | 解析基座                | 选 `<仓库 slug>:latest` / `:3.25` / `:3.25.1` → 读 `/etc/alpine-release` → 取 index digest（三条各解析一次） |
 | 6  | 原生单架构构建（build） | `--platform linux/<arch> --push`，只推 `<alpine 版本>-linux-<arch>`；缓存按架构拆开；成功后 `cnb:resolve`      |
-| 7  | 合并清单（merge）       | 两个 `cnb:await` 等齐，把两份单架构清单拼成 OCI index，`PUT` 成 `<alpine 版本>`                                |
+| 7  | 合并清单（merge）       | 两个 `cnb:await` 等齐，把两份单架构清单拼成多架构清单，`PUT` 成 `<alpine 版本>`                                |
 | 8  | 冒烟 + 标签校验         | `firefox --version`、`--screenshot` 生成 PNG、时区；校验 OCI `base.name` / `version`                           |
 | 9  | 提升 minor / latest     | 仅当基座同名标签已指向本次基座 digest 时提升；否则跳过并打日志                                                 |
 | 10 | 汇总元数据              | 写 `.cnb/annotation-firefox.json`（`firefox_*` 键）                                                            |

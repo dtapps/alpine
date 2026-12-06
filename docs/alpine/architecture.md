@@ -22,7 +22,7 @@
     │    └─ 原生构建 linux/arm64 → 推 3.25.1-linux-arm64
     └─ build-alpine-merge（cnb:arch:amd64，STAGE=merge）
          ├─ 两个 cnb:await 等 build-alpine-{amd64,arm64} 两个 key
-         ├─ 拼两份单架构清单为 OCI index → PUT 成 3.25.1（多架构，不复制层 blob）
+         ├─ 拼两份单架构清单为多架构清单 → PUT 成 3.25.1（多架构，不复制层 blob）
          ├─ 冒烟测试（amd64 容器内六项断言，含基座版本前缀 + OCI 标签 version）
          └─ 冒烟通过 → 提升 latest / 3.25；失败 → exit 1，两个移动标签不动
          │
@@ -91,7 +91,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 
 1. **校验与解析**：`version` 只接受 `空|latest|3.25|3.25.1|3.25.1@sha256:<64hex>`；再起一个一次性容器读 `/etc/alpine-release` 得到 `ALPINE_REAL`（如 `3.25.1`），并从 `imagetools` 取基座 index digest `BASE_DIGEST`。**标签里永远不出现 `latest`**。三条 pipeline 各解析一次，先跑先算，正常情况下结论一致。
 2. **原生单架构构建（`STAGE=build`）**：`--platform linux/${ARCH} --pull --push`，只推 `-t ${IMAGE}:${STAMP}-linux-${ARCH}`（`STAMP=${ALPINE_REAL}`，标签不带日期）；amd64 在 `cnb:arch:amd64`、arm64 在 `cnb:arch:arm64:v8` 上原生跑，不用 QEMU。缓存按架构拆开读写 `<镜像>:buildcache-${ARCH}`（`mode=min`），并用 `--build-arg APK_INDEX_DIGEST` 把装包层的失效点钉在 APK 索引上（机制见 [缓存实现](../cache-implementation.md)），`--provenance=mode=min --sbom=false` 让清单形状只由镜像本身决定。成功后 `cnb:resolve` 通知 merge。
-3. **合并多架构清单（`STAGE=merge`）**：两个 `cnb:await` 分别等 `build-alpine-amd64` / `build-alpine-arm64` 两个 key，把两份单架构清单拼成一个 OCI index，直接 `PUT /v2/<repo>/manifests/${STAMP}`。CNB 制品库不支持 `imagetools create` 需要的 blob 读取，这样层 blob 不必复制、digest 逐字节不变。
+3. **合并多架构清单（`STAGE=merge`）**：两个 `cnb:await` 分别等 `build-alpine-amd64` / `build-alpine-arm64` 两个 key，把两份单架构清单拼成一个多架构清单，直接 `PUT /v2/<repo>/manifests/${STAMP}`。CNB 制品库不支持 `imagetools create` 需要的 blob 读取，这样层 blob 不必复制、digest 逐字节不变。
 4. **冒烟测试（amd64）**：先 `docker pull` 再起容器，断言 `/etc/alpine-release` 前缀等于 `ALPINE_REAL`、`/etc/timezone`、`date +%z`、`/etc/apk/repositories` 行数、五个命令可执行，并核对 OCI 标签 `version` 等于 `${STAMP}`。
 5. **提升移动标签**：冒烟通过后用同一个 Registry API 把 `${MINOR}` 与 `latest` 的清单原文 `PUT` 成 `${STAMP}`；失败则 `exit 1`，两个移动标签留在上一份可用产物上。
 6. **汇总元数据**：`imagetools inspect` 取 index digest 与各平台镜像清单里的层体积，连同 `alpine_version`、`base_digest`、两个时间戳写成 `.cnb/annotation.json`，由 `cnbcool/annotations` 写入 commit 元数据。细节见[构建元数据](metadata-and-badges.md)。

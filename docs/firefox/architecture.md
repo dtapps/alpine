@@ -98,7 +98,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 同一个事件起三条 pipeline 并行跑 `build-firefox.sh`，`STAGE` 决定各自做什么：两条 `STAGE=build` 各原生构建一个架构，一条 `STAGE=merge` 等齐后合并：
 
 1. **原生单架构构建**：两条 build pipeline 分别在 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8` 上 `--platform linux/<arch> --pull --push`，只推 `<alpine 版本>-linux-<arch>`（版本由脚本从基座解析出来，不是入参），不用 QEMU；成功后各 `cnb:resolve` 一个 key。
-2. **合并多架构清单**：merge pipeline 用两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，把两份单架构清单拼成一个 OCI index，直接 `PUT /v2/<repo>/manifests/<alpine 版本>`（CNB 制品库不支持 `imagetools create` 需要的 blob 读取），层 blob 不复制、digest 逐字节不变。merge 会重新解析一次基座版本，三条 pipeline 同时启动，正常一致。
+2. **合并多架构清单**：merge pipeline 用两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，把两份单架构清单拼成一个多架构清单，直接 `PUT /v2/<repo>/manifests/<alpine 版本>`（CNB 制品库不支持 `imagetools create` 需要的 blob 读取），层 blob 不复制、digest 逐字节不变。merge 会重新解析一次基座版本，三条 pipeline 同时启动，正常一致。
 3. **冒烟 + 基座标签校验**：对 amd64 跑三条断言（`firefox --version` 输出可解析、用本地页面 `--screenshot` 生成非空 PNG、`date +%Z` 为 `CST`），再校验 OCI `org.opencontainers.image.base.name` 等于本次基座引用、`org.opencontainers.image.version` 等于解析出的实际版本。失败即退出，不提升 `latest` / minor、不写元数据。
 4. **提升 minor / latest**：只有 `dtapp/alpine:<同名标签>` 已指向本次基座 digest 时才提升，否则跳过；Firefox 永远不会跑到基座前面。
 

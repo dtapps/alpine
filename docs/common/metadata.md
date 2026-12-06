@@ -43,21 +43,21 @@ GitHub：Step Summary + upload-artifact（保留 30 天）
 
 ## 公共 key
 
-| key（以 `<前缀>` 表示镜像前缀） | 语义                                   | 来源                                                        |
-|---------------------------------|----------------------------------------|-------------------------------------------------------------|
-| `<前缀>image_ref`               | 镜像地址（不含标签）                   | 脚本里的 `${IMAGE}`                                         |
-| `<前缀>image_version`           | 本次产物的 Alpine 版本                 | 从基座容器读出的实际版本                                    |
-| `<前缀>image_digest`            | 多架构 index 摘要                      | `imagetools inspect` 的 `Digest:` 行                        |
-| `<前缀>image_digest_short`      | 去 `sha256:` 后前 12 位，仅用于徽章    | `cut -c1-12`                                                |
-| `<前缀>image_size`              | amd64 单平台压缩体积                   | 平台清单里 config 与各 layer 的 `size` 合计                 |
-| `<前缀>image_size_arm64`        | arm64 单平台压缩体积                   | 同上                                                        |
-| `<前缀>base_image`              | 本次叠的基座引用                       | 解析出的 `<仓库 slug>:<alpine 版本>`                        |
-| `<前缀>base_digest`             | 基座 index digest                      | `imagetools inspect <基座> --format '{{.Manifest.Digest}}'` |
-| `<前缀>apk_index_digest`        | APK 索引 sha256，装包层击穿点          | 基座容器 `apk update` 后对 `APKINDEX.*` 求 sha256           |
-| `<前缀>apk_versions`            | 已装/关键包版本（单行 `name=version`） | 产物容器读 `/lib/apk/db/installed`                          |
-| `<前缀>cache`                   | 本次是否使用 registry 缓存             | `on` / `off`                                                |
-| `<前缀>built_at`                | 本次实际构建时刻（UTC）                | `date -u +%Y-%m-%dT%H:%M:%SZ`                               |
-| `revision`                      | 构建对应的提交 SHA                     | `CNB_COMMIT` / `GITHUB_SHA`                                 |
+| key（以 `<前缀>` 表示镜像前缀） | 语义                                   | 来源                                                                                                 |
+|---------------------------------|----------------------------------------|------------------------------------------------------------------------------------------------------|
+| `<前缀>image_ref`               | 镜像地址（不含标签）                   | 脚本里的 `${IMAGE}`                                                                                  |
+| `<前缀>image_version`           | 本次产物的 Alpine 版本                 | 从基座容器读出的实际版本                                                                             |
+| `<前缀>image_digest`            | 多架构 index 摘要                      | `imagetools inspect` 的 `Digest:` 行                                                                 |
+| `<前缀>image_digest_short`      | 去 `sha256:` 后前 12 位，仅用于徽章    | `cut -c1-12`                                                                                         |
+| `<前缀>image_size`              | amd64 单平台压缩体积                   | 平台清单里 config 与各 layer 的 `size` 合计                                                          |
+| `<前缀>image_size_arm64`        | arm64 单平台压缩体积                   | 同上                                                                                                 |
+| `<前缀>base_image`              | 本次叠的基座引用                       | 解析出的 `<仓库 slug>:<alpine 版本>`                                                                 |
+| `<前缀>base_digest`             | 基座 index digest                      | `imagetools inspect <基座> --format '{{.Manifest.Digest}}'`                                          |
+| `<前缀>apk_index_digest`        | APK 索引 sha256，装包层击穿点          | build 阶段在基座容器 `apk update` 后对 `APKINDEX.*` 求 sha256（按架构）；merge 不构建，写 `per-arch` |
+| `<前缀>apk_versions`            | 已装/关键包版本（单行 `name=version`） | 产物容器读 `/lib/apk/db/installed`                                                                   |
+| `<前缀>cache`                   | 本次是否使用 registry 缓存             | `on` / `off`                                                                                         |
+| `<前缀>built_at`                | 本次实际构建时刻（UTC）                | `date -u +%Y-%m-%dT%H:%M:%SZ`                                                                        |
+| `revision`                      | 构建对应的提交 SHA                     | `CNB_COMMIT` / `GITHUB_SHA`                                                                          |
 
 Alpine 基础镜像没有独立的浏览器版本字段；Chromium 与 Firefox 各多一个 `<前缀>version`（`chromium_version` / `firefox_version`），记录浏览器精确版本。
 

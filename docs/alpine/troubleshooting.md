@@ -103,7 +103,7 @@ docker buildx imagetools inspect docker.cnb.cool/dtapp/alpine:3.25.1
 docker manifest inspect docker.cnb.cool/dtapp/alpine:3.25.1-linux-amd64
 ```
 
-第一行能看到 `linux/amd64` 与 `linux/arm64` 两个条目；第二行只承诺 amd64，它指向的就是第一行里 amd64 条目 那一份镜像清单，digest 完全相同。两者不是「两份内容相近的镜像」，也不存在「多架构合并失败」这种故障—— digest 对不上才说明派生步骤出了问题（例如退回成又构建了一次）。
+第一行能看到 `linux/amd64` 与 `linux/arm64` 两个条目；第二行只承诺 amd64，它指向的就是第一行里 amd64 条目 那一份镜像清单，digest 完全相同。两者不是「两份内容相近的镜像」，也不存在「多架构合并失败」这种故障—— digest 对不上才说明两个架构的构建产物版本不一致（merge 的校验会直接失败，不会合出这种清单）。
 
 真正要小心的是体积统计：把 index 的条目 `size` 相加得到的是几 KB 的假值，必须按平台清单取层体积， 见下文「体积显示 `unknown`」。
 
@@ -175,7 +175,7 @@ PLATFORM_DIGEST=$(docker buildx imagetools inspect "docker.cnb.cool/dtapp/alpine
 docker buildx imagetools inspect "docker.cnb.cool/dtapp/alpine@${PLATFORM_DIGEST}" --raw | head -5
 ```
 
-输出里有 `layers` 就说明取对了；没有、或求和小于 1MB（正常 Alpine 镜像不可能这么小），再去检查 index 里是否真有 `linux/amd64` 条目、以及 `-linux-amd64` 派生标签的 digest 是否与它一致。脚本在这种情况下宁可记 `unknown`， 也不会去猜一个数字，所以徽章上的 `unknown` 本身就是「这次统计失败」的信号。
+输出里有 `layers` 就说明取对了；没有、或求和小于 1MB（正常 Alpine 镜像不可能这么小），再去检查 index 里是否真有 `linux/amd64` 条目、以及 `-linux-amd64` 标签的 digest 是否与它一致。脚本在这种情况下宁可记 `unknown`， 也不会去猜一个数字，所以徽章上的 `unknown` 本身就是「这次统计失败」的信号。
 
 ## 容器内
 

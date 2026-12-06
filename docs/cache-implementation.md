@@ -96,12 +96,12 @@ RUN echo "apk-index: ${APK_INDEX_DIGEST}" \
 
 `echo` 不是装饰：它把值写进这一层的命令文本，值一变缓存键就变。Dockerfile 里 `ARG` 的默认值保持 `0`，本地裸 `docker build` 不传也能构建，行为与改造前一致。
 
-调用处（以 Chromium 为例）：
+调用处（以 Chromium 为例，只在 `STAGE=build` 执行；merge 阶段不构建，元数据里写 `per-arch`）：
 
 ```sh
-APK_INDEX_DIGEST="disabled"
-if [ "${CACHE}" = "on" ]; then
-  info "解析 APK 仓库索引指纹（缓存击穿点）"
+APK_INDEX_DIGEST="per-arch"
+if [ "${STAGE}" = "build" ] && [ "${CACHE}" = "on" ]; then
+  info "解析 APK 仓库索引指纹（缓存击穿点，linux/${ARCH}）"
   APK_INDEX_DIGEST="$(resolve_apk_index_digest "${BASE_VERSION_REF}@${BASE_DIGEST}")"
   if [ -z "${APK_INDEX_DIGEST}" ]; then
     warn "APK 索引解析失败，本次关闭缓存（全量重建）"

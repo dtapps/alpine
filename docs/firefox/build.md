@@ -172,7 +172,7 @@ docker buildx build --platform "linux/${ARCH}" \
 
 7. **原生单架构构建（`STAGE=build`）**：每条 pipeline 只构建自己那个架构的中性镜像，恒定推 `<alpine 版本>-linux-<arch>`（脚本从基座解析出来的实际版本，不是入参）；amd64 与 arm64 各在自己的原生 Runner 上跑，不用 QEMU；成功后 `cnb:resolve` 通知 merge。
 
-8. **合并清单（`STAGE=merge`）**：两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，脚本取两份单架构清单的原文，通过 registry API 拼成一个 OCI index 并 `PUT` 成 `<alpine 版本>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以用 API 直挂，digest 逐字节不变：
+8. **合并清单（`STAGE=merge`）**：两个 `cnb:await` 等 `build-firefox-amd64` / `build-firefox-arm64` 就绪，脚本取两份单架构清单的原文，通过 registry API 拼成一个多架构清单并 `PUT` 成 `<alpine 版本>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以用 API 直挂，digest 逐字节不变：
 
 | 多架构                       | 单平台                                     |
 |------------------------------|--------------------------------------------|

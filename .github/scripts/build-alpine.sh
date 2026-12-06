@@ -7,7 +7,7 @@
 #                  ghcr.io/<owner>/<repo>:<alpine 版本>-linux-<arch>
 #   STAGE=merge  → 合并 amd64 / arm64 为一个多架构清单：
 #                  ghcr.io/<owner>/<repo>:<alpine 版本>，
-#                  再派生单平台标签、冒烟、提升 <major.minor> / latest、写元数据
+#                  再校验单平台标签、冒烟、提升 <major.minor> / latest、写元数据
 #
 # 这是 .cnb/scripts/build-alpine.sh 的 GitHub 侧副本：两个平台有意各留一份，
 # 不互相引用（CNB 侧读取的是 CNB_* 变量、输出 CNB 的 annotation；这里读取的是
@@ -253,9 +253,11 @@ MINOR="$(printf '%s' "${ALPINE_REAL}" | cut -d. -f1,2)"
 # ---------- 3.5 解析 APK 索引指纹（缓存击穿点） ----------
 # 装包层的缓存键里会带这个值。索引不变 → 命中；任何包升级 → 重跑 apk add。
 # 解析失败就把本次降级成 CACHE=off：宁可全量重建，也不读可能过期的缓存。
-APK_INDEX_DIGEST="disabled"
-if [ "${CACHE}" = "on" ]; then
-  info "解析 APK 仓库索引指纹（缓存击穿点）"
+# 只在 build 阶段解析：两个架构各解析自己那份 APKINDEX，merge 阶段不构建，
+# 写进元数据的值是 per-arch 标记（而不是某一个架构的指纹，免得误导）。
+APK_INDEX_DIGEST="per-arch"
+if [ "${STAGE}" = "build" ] && [ "${CACHE}" = "on" ]; then
+  info "解析 APK 仓库索引指纹（缓存击穿点，linux/${ARCH}）"
   APK_INDEX_DIGEST="$(resolve_apk_index_digest "alpine:${ALPINE_REF}")"
   if [ -z "${APK_INDEX_DIGEST}" ]; then
     warn "APK 索引解析失败，本次关闭缓存（全量重建）"
@@ -442,15 +444,18 @@ INDEX_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}" \
   --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
 [ -n "${INDEX_DIGEST}" ] || die "无法读取 ${IMAGE}:${STAMP} 的 index digest"
 
-# ---------- 9. 从同一 manifest 派生单平台标签 ----------
-# 不重新构建：digest 与合并后 index 里的条目完全一致。
+# ---------- 9. 校验单平台标签 ----------
+# 单平台标签由两个 build job 各自推送，这里只核对它们指向的 digest 与合并后 index
+# 的条目一致。不再重打一遍：多一次 registry 写入没有收益，还会把普通镜像清单换成
+# 1 条目的 index（单平台标签的形状就变了）。
 for arch in amd64 arm64; do
-  digest="$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")"
-  [ -n "${digest}" ] || die "未在 ${IMAGE}:${STAMP} 中找到 linux/${arch} 条目"
-  create_tag_with_retry "${IMAGE}:${STAMP}-linux-${arch}" "${IMAGE}@${digest}" \
-    || die "派生 ${STAMP}-linux-${arch} 失败（已重试 3 次）"
-  info "派生 ${STAMP}-linux-${arch} ← ${digest}"
+  want="$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")"
+  got="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-${arch}" "${arch}")"
+  [ -n "${want}" ] || die "未在 ${IMAGE}:${STAMP} 中找到 linux/${arch} 条目"
+  [ "${want}" = "${got}" ] \
+    || die "${IMAGE}:${STAMP}-linux-${arch} 指向 ${got:-空}，与 index 条目 ${want} 不一致"
 done
+info "单平台标签与合并后 index 的条目一致"
 
 # ---------- 10. 冒烟测试（amd64，只跑一次） ----------
 # 六项断言：基座版本、时区、源配置（官方 main + community 两行）、五个命令可用性、OCI 版本标签。

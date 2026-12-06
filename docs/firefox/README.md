@@ -63,7 +63,7 @@ firefox:3.25.1-linux-arm64
 
 `-cjk` / `-headless` 不发布；需要中文字体或 geckodriver 时，用 `WITH_CJK=1` / `WITH_GECKODRIVER=1` 自行派生。两侧都按架构拆 registry 缓存（`<镜像>:buildcache-amd64` / `buildcache-arm64`）：装包层的缓存键里带 APK 索引指纹，索引不变才命中，任何包升级都会重跑 `apk add`，上游补丁照样进得来。旧标签的替代方案见 [镜像与标签](images-and-tags.md#旧标签怎么迁移)。
 
-单平台标签是各架构在自己的原生 Runner 上构建出来的（不用 QEMU），多架构 `<alpine 版本>` 由 merge 把这两份清单拼成一个 OCI index（CNB 制品库不支持 `imagetools create`，所以直接调 Registry API），同一份内容不会重复构建。详见 [镜像与标签](images-and-tags.md)。
+单平台标签是各架构在自己的原生 Runner 上构建出来的（不用 QEMU），多架构 `<alpine 版本>` 由 merge 把这两份清单拼成一个多架构清单（CNB 制品库不支持 `imagetools create`，所以直接调 Registry API），同一份内容不会重复构建。详见 [镜像与标签](images-and-tags.md)。
 
 ## 拉取与使用
 

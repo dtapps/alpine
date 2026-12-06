@@ -55,7 +55,7 @@ docker buildx imagetools inspect docker.cnb.cool/dtapp/alpine:3.25
 1. 清理 `version`（去掉空白与不可打印字符，空值回落为 `latest`，非法值直接 `exit 1`）。
 2. 按 `version` 选基座标签，进容器读 `/etc/alpine-release` 得到实际版本（如 `3.25.1`），确认 `<仓库 slug>:3.25.1` 存在并取它的 digest，取不到直接失败。
 3. 两个架构各自在自己的原生 Runner 上构建单架构镜像（不用 QEMU），分别推 `<alpine 版本>-linux-amd64` / `-linux-arm64`，成功后 `cnb:resolve`。
-4. merge pipeline 用两个 `cnb:await` 等齐，把两份单架构清单拼成多架构 `<alpine 版本>`（直接 `PUT` 一个 OCI index），不重复构建。
+4. merge pipeline 用两个 `cnb:await` 等齐，把两份单架构清单拼成多架构 `<alpine 版本>`（直接 `PUT` 一个多架构清单），不重复构建。
 5. 冒烟与 OCI 基座标签校验通过后，按基座对齐情况提升 `<minor>` / `latest`。
 
 必须知道的点：手动构建旧分支（如基座 `latest` 还在 3.25、你填 `version=3.24`）时，`<minor>` / `latest` 会因为基座尚未对齐而被跳过，Firefox 不会跑到基座前面。要长期停留在某个 minor，让下游按 `<major.minor>` 或 digest 拉。

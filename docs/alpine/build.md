@@ -163,7 +163,7 @@ docker buildx build -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARC
 
 注意 `ALPINE_VERSION` 传的是 `ALPINE_REF`（可能是 `latest`、`3.25`，也可能是 `3.25.1@sha256:...` 原样），不是解析后的 `ALPINE_REAL`：`FROM` 要的是「用户想用的那个引用」，位级复现靠的正是把带 digest 的引用原样传进去；解析出来的值只用于标签与 label。
 
-8. **合并多架构清单（`STAGE=merge`）**：两个 `cnb:await` 分别等 `build-alpine-amd64` / `build-alpine-arm64` 两个 key，然后取两份单架构清单的 `mediaType` / `digest` / `size`，拼成一个 OCI index 直接 `PUT /v2/<repo>/manifests/${STAMP}`。CNB 制品库不支持 `docker buildx imagetools create` 需要的 blob 读取（稳定报 `unexpected EOF`），这样层 blob 本来就在制品库里，不必复制、digest 逐字节不变。合并后会再确认 `${STAMP}` 里两个架构条目都在。
+8. **合并多架构清单（`STAGE=merge`）**：两个 `cnb:await` 分别等 `build-alpine-amd64` / `build-alpine-arm64` 两个 key，然后取两份单架构清单的 `mediaType` / `digest` / `size`，拼成一个多架构清单 直接 `PUT /v2/<repo>/manifests/${STAMP}`。CNB 制品库不支持 `docker buildx imagetools create` 需要的 blob 读取（稳定报 `unexpected EOF`），这样层 blob 本来就在制品库里，不必复制、digest 逐字节不变。合并后会再确认 `${STAMP}` 里两个架构条目都在。
 
 | 标签                   | 例子                 | 怎么来的                            | 覆盖语义             |
 |------------------------|----------------------|-------------------------------------|----------------------|

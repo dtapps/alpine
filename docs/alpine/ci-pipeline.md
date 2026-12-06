@@ -39,7 +39,7 @@ STAGE=build（amd64 / arm64 各一条 pipeline）
                                  成功 → cnb:resolve key build-alpine-${ARCH}
 
 STAGE=merge（两个 cnb:await 等到 key 之后）
-8.  合并多架构清单               取两份单架构清单拼成 OCI index，直接 PUT /v2/<repo>/manifests/${STAMP}
+8.  合并多架构清单               取两份单架构清单拼成多架构清单，直接 PUT /v2/<repo>/manifests/${STAMP}
 9.  冒烟测试                     pull 后 amd64 起容器跑六项断言
 10. 提升                         先 minor，再 latest，都指向 ${STAMP}
 11. 元数据                       取 index digest 与各平台层体积，写 .cnb/annotation.json

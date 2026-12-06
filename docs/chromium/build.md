@@ -160,7 +160,7 @@ docker buildx build --platform "linux/${ARCH}" \
 
 7. **原生单架构构建（`STAGE=build`）**：每条 pipeline 只构建自己那个架构的中性镜像，恒定推 `<alpine 版本>-linux-<arch>`（脚本从基座解析出来的实际版本，不是入参），成功后 `cnb:resolve` 通知 merge。
 
-8. **合并清单（`STAGE=merge`）**：两个 `cnb:await` 等 `build-chromium-amd64` / `build-chromium-arm64` 就绪，把两份单架构清单拼成 OCI index 直接 `PUT` 成 `<alpine 版本>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以走 registry API，digest 逐字节不变：
+8. **合并清单（`STAGE=merge`）**：两个 `cnb:await` 等 `build-chromium-amd64` / `build-chromium-arm64` 就绪，把两份单架构清单拼成多架构清单，直接 `PUT` 成 `<alpine 版本>`。CNB 制品库不支持 `imagetools create` 需要的 blob 复制，所以走 registry API，digest 逐字节不变：
 
 | 多架构                       | 单平台                                     |
 |------------------------------|--------------------------------------------|
