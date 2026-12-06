@@ -127,7 +127,7 @@ docker run --rm alpine-chromium:local sh -c \
 |------------|-----------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
 | 基础版本   | `cat /etc/alpine-release`                                                         | 新版本号，与 `version` 入参一致                                               |
 | 浏览器     | `chromium --version`                                                              | 输出 `Chromium 1xx.x.x.x`；记下主版本，第七步要写进 `EXPECTED_CHROMIUM_MAJOR` |
-| 渲染冒烟   | `chromium --headless --no-sandbox --disable-dev-shm-usage --dump-dom about:blank` | 输出一段 `<html>…</html>`，无 sandbox / shm 相关报错                         |
+| 渲染冒烟   | `chromium --headless --no-sandbox --disable-dev-shm-usage --dump-dom about:blank` | 输出一段 `<html>…</html>`，无 sandbox / shm 相关报错                          |
 | 中文字体   | `fc-list :lang=zh`                                                                | 默认镜像应为空；用 `WITH_CJK=1` 构建后应有 Noto CJK 输出                      |
 | 时区       | `date`、`cat /etc/timezone`                                                       | 显示 `CST`，时区文件为 `Asia/Shanghai`                                        |
 | 源路径     | `cat /etc/apk/repositories`                                                       | CNB：腾讯云 `main`/`community` 两行；GitHub：官方源两行                       |

@@ -23,18 +23,18 @@
 | `build-firefox-arm64` | `cnb:arch:arm64:v8` | `STAGE=build ARCH=arm64` |
 | `build-firefox-merge` | `cnb:arch:amd64`    | `STAGE=merge`            |
 
-| #  | 步骤                    | 做什么                                                                                                         |
-|----|-------------------------|----------------------------------------------------------------------------------------------------------------|
-| 1  | `version` 校验          | 去空白与不可打印字符，空值回落 `latest`，白名单校验 Alpine 版本号                                              |
-| 2  | 主版本断言              | `expected_firefox_major` 为空不加参数；数字转 `--build-arg`；`any` 跳过                                        |
-| 3  | 登录                    | `docker login`，凭证来自 `imports`                                                                             |
-| 4  | buildx 自检             | `version` / `inspect`，探测是否支持 `--provenance`                                                             |
+| #  | 步骤                    | 做什么                                                                                                       |
+|----|-------------------------|--------------------------------------------------------------------------------------------------------------|
+| 1  | `version` 校验          | 去空白与不可打印字符，空值回落 `latest`，白名单校验 Alpine 版本号                                            |
+| 2  | 主版本断言              | `expected_firefox_major` 为空不加参数；数字转 `--build-arg`；`any` 跳过                                      |
+| 3  | 登录                    | `docker login`，凭证来自 `imports`                                                                           |
+| 4  | buildx 自检             | `version` / `inspect`，探测是否支持 `--provenance`                                                           |
 | 5  | 解析基座                | 选 `<仓库 slug>:latest` / `:3.25` / `:3.25.1` → 读 `/etc/alpine-release` → 取 index digest（三条各解析一次） |
-| 6  | 原生单架构构建（build） | `--platform linux/<arch> --push`，只推 `<alpine 版本>-linux-<arch>`；缓存按架构拆开；成功后 `cnb:resolve`      |
-| 7  | 合并清单（merge）       | 两个 `cnb:await` 等齐，把两份单架构清单拼成多架构清单，`PUT` 成 `<alpine 版本>`                                |
-| 8  | 冒烟 + 标签校验         | `firefox --version`、`--screenshot` 生成 PNG、时区；校验 OCI `base.name` / `version`                           |
-| 9  | 提升 minor / latest     | 仅当基座同名标签已指向本次基座 digest 时提升；否则跳过并打日志                                                 |
-| 10 | 汇总元数据              | 写 `.cnb/annotation-firefox.json`（`firefox_*` 键）                                                            |
+| 6  | 原生单架构构建（build） | `--platform linux/<arch> --push`，只推 `<alpine 版本>-linux-<arch>`；缓存按架构拆开；成功后 `cnb:resolve`    |
+| 7  | 合并清单（merge）       | 两个 `cnb:await` 等齐，把两份单架构清单拼成多架构清单，`PUT` 成 `<alpine 版本>`                              |
+| 8  | 冒烟 + 标签校验         | `firefox --version`、`--screenshot` 生成 PNG、时区；校验 OCI `base.name` / `version`                         |
+| 9  | 提升 minor / latest     | 仅当基座同名标签已指向本次基座 digest 时提升；否则跳过并打日志                                               |
+| 10 | 汇总元数据              | 写 `.cnb/annotation-firefox.json`（`firefox_*` 键）                                                          |
 
 两个架构都在自己的原生 Runner 上构建，不用 QEMU；任一架构失败时它的 `cnb:resolve` 不执行，merge 的两个 `cnb:await` 等不到 key，由死锁检测终止，`latest` / minor 不提升。
 
@@ -55,7 +55,7 @@
 
 | 症状                                  | 常见原因                                                  | 先看哪里                   |
 |---------------------------------------|-----------------------------------------------------------|----------------------------|
-| `❌ version 只接受…`                 | 填了 Firefox 版本号或非 Alpine 版本号                     | 构建日志第一行             |
+| `❌ version 只接受…`                  | 填了 Firefox 版本号或非 Alpine 版本号                     | 构建日志第一行             |
 | `❌ 找不到基座 <仓库 slug>:<version>` | 基座流水线还没产出该标签，或手动版本在基座侧从未构建过    | 先跑 build-alpine          |
 | 构建长时间停在 `apk add`              | Firefox 与图形依赖合计数百 MB，首次无缓存下载慢           | 包下载进度                 |
 | 单平台标签缺失                        | 该架构的 build pipeline 没推成功，或 attestation 没关     | 「取不到单架构清单」日志   |

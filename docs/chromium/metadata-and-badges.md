@@ -40,7 +40,7 @@
 | `chromium_apk_index_digest`   | APK 仓库索引的 sha256，装包层击穿点       | build 阶段基座容器里 `apk update` 后对 `/var/cache/apk/APKINDEX.*` 求 `sha256`（按架构）；merge 写 `per-arch` |
 | `chromium_apk_versions`       | 关键软件包版本明细（单行 `name=version`） | 产物容器里读 `/lib/apk/db/installed`，按脚本里的关键包清单过滤                                                |
 | `chromium_cache`              | 本次是否使用 registry 缓存                | `on` / `off`；索引解析失败时脚本会自动降级成 `off`                                                            |
-| `chromium_version`            | 镜像内 Chromium 的精确版本                | `docker run … chromium --version`，取输出第二列                                                              |
+| `chromium_version`            | 镜像内 Chromium 的精确版本                | `docker run … chromium --version`，取输出第二列                                                               |
 | `chromium_built_at`           | UTC 构建时间                              | `date -u +%Y-%m-%dT%H:%M:%SZ`                                                                                 |
 | `revision`                    | 构建对应的提交 SHA                        | `CNB_COMMIT` / `GITHUB_SHA`                                                                                   |
 

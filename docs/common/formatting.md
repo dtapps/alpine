@@ -8,9 +8,9 @@
 |------------------------|---------------|---------------------------------------------------|-------------------------------|
 | `make format`          | 依次调用七项  | 全部                                              | 依赖下面七个目标              |
 | `make format-yaml`     | yamlfmt       | `.cnb`、`.github`、`.cnb.yml`、`action.yml`       | `-conf .yamlfmt`（存在时）    |
-| `make format-json`     | gojq          | `JSON_TARGETS`，当前为空 → 跳过                  | 无                            |
+| `make format-json`     | gojq          | `JSON_TARGETS`，当前为空 → 跳过                   | 无                            |
 | `make format-json5`    | jsonfmt       | `.github/renovate.json5`                          | `-t`（保留尾逗号）            |
-| `make format-sql`      | sql-formatter | `SQL_TARGETS`，当前为空 → 跳过                   | `--fix -l sqlite`             |
+| `make format-sql`      | sql-formatter | `SQL_TARGETS`，当前为空 → 跳过                    | `--fix -l sqlite`             |
 | `make format-markdown` | markdownfmt   | 全仓 `*.md`，排除 `.git`、`.codebuddy`、`.vscode` | `-w`                          |
 | `make format-shell`    | shfmt         | `.cnb/scripts/`、`.github/scripts/`、`scripts/`   | `-w -i 2 -ci -bn -s -ln bash` |
 | `make format-docker`   | dockerfmt     | `.cnb`、`.github` 下所有 `Dockerfile*`            | `-w`                          |

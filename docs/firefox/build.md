@@ -37,7 +37,7 @@ docker run --rm --shm-size=1g alpine-firefox:local sh -c '
 | 参数                            | 默认                       | 作用                                                             |
 |---------------------------------|----------------------------|------------------------------------------------------------------|
 | `ALPINE_VERSION`                | `latest`                   | CI 传解析出的实际版本；本地决定官方基座 `alpine:<版本>`          |
-| `FIREFOX_BASE_IMAGE`            | `alpine:${ALPINE_VERSION}` | 基座镜像引用；CI 传 `<基座仓库>:<version>@sha256:…` 钉死 digest |
+| `FIREFOX_BASE_IMAGE`            | `alpine:${ALPINE_VERSION}` | 基座镜像引用；CI 传 `<基座仓库>:<version>@sha256:…` 钉死 digest  |
 | `FIREFOX_BASE_NAME`             | `alpine:${ALPINE_VERSION}` | 写进 OCI 标签 `org.opencontainers.image.base.name`               |
 | `FIREFOX_BASE_DIGEST`           | `unknown`                  | 写进 OCI 标签 `org.opencontainers.image.base.digest`             |
 | `WITH_CJK`                      | `0`                        | `1` 时装 `font-noto-cjk`（+88.8 MiB）。CI 不传；需要中文时自己传 |
@@ -50,9 +50,9 @@ docker run --rm --shm-size=1g alpine-firefox:local sh -c '
 
 `FROM` 由 `FIREFOX_BASE_IMAGE` 决定，所以同一个 Dockerfile 能同时服务两种场景：
 
-| 场景     | `FIREFOX_BASE_IMAGE`                                                        | 说明                                                        |
-|----------|-----------------------------------------------------------------------------|-------------------------------------------------------------|
-| 本地构建 | 不传，默认 `alpine:${ALPINE_VERSION}`                                       | 只需要 Docker Hub，不需要私有仓库凭证                       |
+| 场景     | `FIREFOX_BASE_IMAGE`                                                       | 说明                                                        |
+|----------|----------------------------------------------------------------------------|-------------------------------------------------------------|
+| 本地构建 | 不传，默认 `alpine:${ALPINE_VERSION}`                                      | 只需要 Docker Hub，不需要私有仓库凭证                       |
 | CI 构建  | `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<alpine 版本>@sha256:…` | 脚本先解析实际版本，再取该版本标签的 digest，取不到直接失败 |
 
 本地复用基座时手动钉 digest：
@@ -190,7 +190,7 @@ merge 里还有两道门闸：冒烟测试通过后，才提升 `<major.minor>` 
 
 | 现象                                              | 常见原因                                          | 处置                                                                                    |
 |---------------------------------------------------|---------------------------------------------------|-----------------------------------------------------------------------------------------|
-| `❌ version 只接受…`                             | 填了 Firefox 版本号或非法字符                     | 填 `latest`、`3.25`、`3.25.1` 这类 Alpine 版本号                                        |
+| `❌ version 只接受…`                              | 填了 Firefox 版本号或非法字符                     | 填 `latest`、`3.25`、`3.25.1` 这类 Alpine 版本号                                        |
 | `❌ 找不到基座 <仓库 slug>:<version>`             | 基座仓库里没有同名标签                            | 先跑 build-alpine 产出该标签（`latest` 由每日 `00:05` 任务刷新），或改用已存在的版本    |
 | `FROM` 阶段失败                                   | `FIREFOX_BASE_IMAGE` 指向的基座拉不到             | 本地核对 `FIREFOX_BASE_IMAGE`；CI 里检查上一条的基座解析是否通过                        |
 | `❌ firefox 主版本与 EXPECTED_FIREFOX_MAJOR 不符` | 上游在该分支升了 Firefox 主版本                   | 跑一次渲染冒烟确认无回归，更新 Dockerfile 默认值；临时可传 `any`                        |

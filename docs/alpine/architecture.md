@@ -49,10 +49,10 @@
 
 | 事件                           | 来源                  | 做什么                                                   | 配置                                                                        |
 |--------------------------------|-----------------------|----------------------------------------------------------|-----------------------------------------------------------------------------|
-| `web_trigger_build_alpine`     | 页面按钮              | 两个架构原生构建、merge 合并清单、冒烟后提升、写元数据   | `web_trigger.yml` → `build-alpine.yml`                                     |
+| `web_trigger_build_alpine`     | 页面按钮              | 两个架构原生构建、merge 合并清单、冒烟后提升、写元数据   | `web_trigger.yml` → `build-alpine.yml`                                      |
 | `crontab: 5 0 * * *`           | 定时（Asia/Shanghai） | 同上；不传 `version`，跟随 `alpine:latest`（每天跟上游） | `build-alpine.yml` 的 `main`                                                |
 | `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                              | `codewiki.yml`                                                              |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                   | `web_trigger.yml` → `codewiki.yml`                                         |
+| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                   | `web_trigger.yml` → `codewiki.yml`                                          |
 | `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                 | `sca.yml`、`knowledge-base.yml`                                             |
 | `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验、SCA 增量                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml`、`sca.yml` |
 | `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁             | `sca.yml`                                                                   |

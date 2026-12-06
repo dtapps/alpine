@@ -51,11 +51,11 @@
 
 | 事件                           | 来源                  | 做什么                                                                                          | 配置                                                             |
 |--------------------------------|-----------------------|-------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| `web_trigger_build_chromium`   | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                                | `web_trigger.yml` → `build-chromium.yml`                        |
+| `web_trigger_build_chromium`   | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                                | `web_trigger.yml` → `build-chromium.yml`                         |
 | `crontab: 5 1 * * *`           | 定时（Asia/Shanghai） | 同上，`version` 固定 `latest`                                                                   | `build-chromium.yml` 的 `main`                                   |
-| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Chromium 的基座 | `web_trigger.yml` → `build-alpine.yml`                          |
+| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Chromium 的基座 | `web_trigger.yml` → `build-alpine.yml`                           |
 | `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                                                                     | `codewiki.yml`                                                   |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                          | `web_trigger.yml` → `codewiki.yml`                              |
+| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                          | `web_trigger.yml` → `codewiki.yml`                               |
 | `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                                                        | `sca.yml`、`knowledge-base.yml`                                  |
 | `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验                                                                 | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml` |
 | `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁                                                    | `sca.yml`                                                        |
@@ -154,7 +154,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 | `apk add` 显式列哪些包                      | 只列闭包外的 6 个                                                           | 其余 9 个由 chromium 的 `so:` 依赖自动带入，显式声明不增体积、删掉也不减体积；闭包 184 个包 / 761 MiB installed，可剥离内容几乎为零（`chromium-lang` / `chromium-dbg` 本来就没装）                      |
 | 是否预装排障工具（curl 等）                 | 跟随基座：有 `curl` / `drill` / `git` / `nc`，没有 `dig` / `vim` / `python` | 工具集由基座统一提供，Chromium 镜像不额外加装；需要更多工具请基于本镜像派生                                                                                                                             |
 | 无头启动参数是否写进主镜像                  | 不写                                                                        | `--no-sandbox` 取决于使用方是否 root，应由调用方决定；要开箱即用就自行派生 `Dockerfile.headless`                                                                                                        |
-| 容器内是否预置非 root 用户                  | 预置 `chrome`（UID/GID 10001），不切 `USER`                                 | 下游写一行 `USER chrome` 就能用，不必自己在派生镜像里建用户；但默认仍是 root + `--no-sandbox`——无头 Chromium 的常见组合，切 `USER` 属于改变既有行为                                                   |
+| 容器内是否预置非 root 用户                  | 预置 `chrome`（UID/GID 10001），不切 `USER`                                 | 下游写一行 `USER chrome` 就能用，不必自己在派生镜像里建用户；但默认仍是 root + `--no-sandbox`——无头 Chromium 的常见组合，切 `USER` 属于改变既有行为                                                     |
 
 ## 延伸阅读
 

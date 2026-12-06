@@ -1,0 +1,28 @@
+# 示例：用 firefox 镜像截图，并把图片收成 artifact
+# 用法：复制到 .github/workflows/
+# 说明：Firefox 不需要 --no-sandbox，headless 直接给参数；MOZ_HEADLESS 用 env 传。
+name: screenshot-firefox
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 要截图的页面
+        default: https://example.com
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: dtapps/alpine@main
+        with:
+          image: firefox
+          env: |
+            MOZ_HEADLESS=1
+          command: |
+            set -eu
+            mkdir -p out
+            firefox --headless --no-remote --window-size=1280,800 \
+              --screenshot /workspace/out/page.png "${{ inputs.url }}"
+          bin-dir: out
+          artifact-name: firefox-screenshot

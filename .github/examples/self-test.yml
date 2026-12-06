@@ -1,0 +1,27 @@
+# 示例：在本仓库里自测 alpine-run action（先 checkout，再 uses: ./）
+# 用法：复制到 .github/workflows/；第三方仓库不能 uses: ./，改成 uses: dtapps/alpine@<ref>
+# 说明：容器挂的是 GITHUB_WORKSPACE，所以 checkout 出来的仓库在 /workspace 下可见。
+name: action-self-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  self-test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./
+        with:
+          image: alpine
+          working-directory: .
+          command: |
+            set -eu
+            echo "repo=$(git rev-parse --short HEAD) alpine=$(cat /etc/alpine-release)"
+            mkdir -p out
+            ls -1 | head -n 5 | tee out/top.txt
+          bin-dir: out
+          artifact-name: self-test

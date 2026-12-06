@@ -180,7 +180,7 @@ docker buildx imagetools inspect "docker.cnb.cool/dtapp/alpine/firefox@${PLATFOR
 
 | 方式                                   | 适合                                               |
 |----------------------------------------|----------------------------------------------------|
-| 命令行直接传 `firefox --headless …`   | 一次性排查，或脚本里参数各不相同（推荐）           |
+| 命令行直接传 `firefox --headless …`    | 一次性排查，或脚本里参数各不相同（推荐）           |
 | `-e MOZ_HEADLESS=1` + 命令行任务参数   | 不想每次都写 `--headless`，又不想改镜像            |
 | 自建 `FROM` 派生镜像 + `tini` 当 PID 1 | 不想每次拼命令行；`docker run <自建镜像>` 就直接跑 |
 

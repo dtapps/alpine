@@ -14,7 +14,7 @@ GitHub 侧不 `source` CNB 的脚本，也不与 CNB 共用 Dockerfile。两个�
 | 构建脚本    | `.cnb/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` | `.github/scripts/build-alpine.sh`、`build-chromium.sh`、`build-firefox.sh` |
 | Runner 准备 | 专用 runner，无需清理                                                   | `.github/scripts/prepare.sh`（构建前释放预装 SDK 的磁盘）                  |
 | 流水线      | `.cnb.yml` + `.cnb/workflows/`                                          | `.github/workflows/`                                                       |
-| 元数据      | `.cnb/annotation*.json` → commit annotation → 徽章                    | `.github/annotation*.json` → Step Summary + artifact                      |
+| 元数据      | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + artifact                       |
 
 复制而不是共用的原因：两侧的标签规则、冒烟断言是同构的，但**平台胶水不同**——CNB 读 `CNB_*` 变量、用 `##[set-output]`、写 commit annotation、注释里还有「imports 改写」这类历史约束；GitHub 读 Actions 上下文、写 Step Summary/artifact、凭证与触发方式也不同。共用意味着任何一侧改平台细节都要考虑另一侧，也会把 CNB 的历史包袱带进 GitHub（反过来同样）。
 
@@ -70,10 +70,10 @@ GitHub 侧浏览器镜像的基座就是这里产出的 `ghcr.io/<owner>/<repo>`
 
 ## 触发矩阵
 
-| 事件                | build-alpine.yml | build-chromium.yml                        | build-firefox.yml                        | 行为                                                                                                                                    |
-|---------------------|------------------|-------------------------------------------|------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| 事件                | build-alpine.yml | build-chromium.yml                        | build-firefox.yml                        | 行为                                                                                                                                  |
+|---------------------|------------------|-------------------------------------------|------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `schedule`          | 每天 `00:05 UTC` | 每天 `01:05 UTC`                          | 每天 `02:05 UTC`                         | 跟随上游重建；两个浏览器镜像都排在基座之后（00:05 → 01:05 → 02:05 UTC）。与 CNB 的北京 00:05/01:05/02:05 **不是同一时刻**，只保证顺序 |
-| `workflow_dispatch` | 输入 `version`   | 输入 `version`、`expected_chromium_major` | 输入 `version`、`expected_firefox_major` | 手动构建，输入语义与 CNB 按钮完全一致；`version` 选的是 GHCR 上已有的基座标签                                                           |
+| `workflow_dispatch` | 输入 `version`   | 输入 `version`、`expected_chromium_major` | 输入 `version`、`expected_firefox_major` | 手动构建，输入语义与 CNB 按钮完全一致；`version` 选的是 GHCR 上已有的基座标签                                                         |
 
 三个 workflow 用同一个 `concurrency.group`（`image-build-${{ github.ref }}`）：同一 ref 下三个镜像、定时与手动全部进一条队列串行执行，避免并发改同一批 `latest` / `<minor>` 标签。group 带 `github.ref`，不同分支/标签各自成队、互不等待——从非默认分支手动触发时不会排在默认分支的定时任务后面。
 
@@ -129,16 +129,16 @@ Dockerfile 里的 `ARG IMAGE_SOURCE=…`、`ARG CHROMIUM_BASE_IMAGE=alpine:${ALP
 
 ## 与 CNB 的实现差异
 
-| 维度     | CNB                                                                     | GitHub Actions                                                             |
-|----------|-------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`                       | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                    |
-| builder  | `services: docker` 自带 buildx，每条 pipeline 只构建本机架构            | `docker/setup-buildx-action` 现装（docker-container driver）               |
-| 构建方式 | 两条原生 pipeline（amd64 / arm64）各建一个架构，merge pipeline 合并清单 | 两个原生 Runner 各建一个架构，merge job 合并清单                           |
-| arm64    | `cnb:arch:arm64:v8` 原生构建，不再模拟                                  | `ubuntu-26.04-arm` 原生构建，不再模拟                                      |
-| 层缓存   | `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                         | `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                            |
-| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章                    | `.github/annotation*.json` → Step Summary + `upload-artifact`（留 30 天） |
-| 磁盘     | 专用 runner                                                             | hosted runner 约 14 GiB，构建 job 先跑 `prepare.sh` 删预装 SDK 腾空间      |
-| 权限     | 组织密钥仓库 `imports`                                                  | `permissions: contents: read` + `packages: write` + `GITHUB_TOKEN`         |
+| 维度     | CNB                                                                     | GitHub Actions                                                            |
+|----------|-------------------------------------------------------------------------|---------------------------------------------------------------------------|
+| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`                       | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                   |
+| builder  | `services: docker` 自带 buildx，每条 pipeline 只构建本机架构            | `docker/setup-buildx-action` 现装（docker-container driver）              |
+| 构建方式 | 两条原生 pipeline（amd64 / arm64）各建一个架构，merge pipeline 合并清单 | 两个原生 Runner 各建一个架构，merge job 合并清单                          |
+| arm64    | `cnb:arch:arm64:v8` 原生构建，不再模拟                                  | `ubuntu-26.04-arm` 原生构建，不再模拟                                     |
+| 层缓存   | `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                         | `<镜像>:buildcache-<arch>`，按 APK 索引指纹失效                           |
+| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + `upload-artifact`（留 30 天） |
+| 磁盘     | 专用 runner                                                             | hosted runner 约 14 GiB，构建 job 先跑 `prepare.sh` 删预装 SDK 腾空间     |
+| 权限     | 组织密钥仓库 `imports`                                                  | `permissions: contents: read` + `packages: write` + `GITHUB_TOKEN`        |
 
 关于 registry 缓存：两侧都按架构拆成 `<镜像>:buildcache-amd64` / `<镜像>:buildcache-arm64`（`mode=min`），避免并行构建写同一个标签互相覆盖。装包层的缓存键里带 `APK_INDEX_DIGEST`，索引不变就命中、任何包升级就重跑 `apk add`。GHCR 上会因此多两个 `buildcache-*` 标签，它们是缓存清单，不是可拉取的镜像。
 
@@ -176,7 +176,7 @@ gh run download <run-id> -n alpine-annotation
 | `no space left on device`     | 浏览器镜像的层缓存与构建上下文吃满 14 GiB                                    | 「准备 Runner」步骤与 `df -h`                         |
 | 定时任务不跑                  | cron 不是 UTC、不是默认分支、或仓库 60 天无提交被停用                        | workflow 的 `on.schedule`                             |
 | `latest` 没前进               | 冒烟失败（时区、源行数、命令缺失、OCI 标签），脚本在提升前 `exit 1`          | merge job 日志的「冒烟测试失败」                      |
-| `找不到基座 ghcr.io/…`       | 浏览器构建早于基座、`version` 指向未构建的标签，或此时基座 manifest 还没推完 | 先跑 `build-alpine.yml`，确认 GHCR 上有该标签，再重试 |
+| `找不到基座 ghcr.io/…`        | 浏览器构建早于基座、`version` 指向未构建的标签，或此时基座 manifest 还没推完 | 先跑 `build-alpine.yml`，确认 GHCR 上有该标签，再重试 |
 | 浏览器构建在断言处失败        | 填了 `expected_*_major`，但上游升了对应浏览器的主版本                        | 用新的主版本号覆盖，或传 `any` 跳过断言               |
 | `toomanyrequests`             | Docker Hub 对匿名拉取限流（runner 是共享出口 IP）                            | 构建日志；换镜像源或配置 Docker Hub 凭证              |
 | GHCR 上出现 `buildcache-*`    | 预期行为：registry 缓存清单，不是镜像标签                                    | 无需处理；不想用可传 `CACHE=off`                      |

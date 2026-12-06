@@ -1,0 +1,29 @@
+# 示例：用 chromium 镜像截图，并把图片收成 artifact
+# 用法：复制到 .github/workflows/
+# 说明：无头参数刻意不内置，Chromium 通过 env 传 CHROMIUM_USER_FLAGS；
+#       容器内默认 root，不加 --no-sandbox 会直接报错。
+name: screenshot-chromium
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 要截图的页面
+        default: https://example.com
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: dtapps/alpine@main
+        with:
+          image: chromium
+          env: |
+            CHROMIUM_USER_FLAGS=--headless --no-sandbox --disable-dev-shm-usage
+          command: |
+            set -eu
+            mkdir -p out
+            chromium --hide-scrollbars --window-size=1280,800 \
+              --screenshot=/workspace/out/page.png "${{ inputs.url }}"
+          bin-dir: out
+          artifact-name: chromium-screenshot

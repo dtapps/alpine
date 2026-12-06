@@ -1,0 +1,22 @@
+# 示例：用 digest 固定镜像，避免 latest / <major.minor> 随标签提升漂移
+# 用法：复制到 .github/workflows/，把 image-tag 换成真实 digest
+# 说明：digest 从镜像的元数据 / annotation 里取（仓库 README 有取值方式）；
+#       image-tag 同时支持 sha256:... 与 @sha256:... 两种写法。
+name: pinned
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pinned:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: dtapps/alpine@main # action 本身也建议钉 tag / sha
+        with:
+          image: chromium
+          image-tag: sha256:0000000000000000000000000000000000000000000000000000000000000000 # 换成真实 digest
+          env: |
+            CHROMIUM_USER_FLAGS=--headless --no-sandbox --disable-dev-shm-usage
+          command: |
+            set -eu
+            chromium --dump-dom about:blank | head -n 5

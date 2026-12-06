@@ -51,12 +51,12 @@
 
 | 事件                           | 来源                  | 做什么                                                                                         | 配置                                                             |
 |--------------------------------|-----------------------|------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| `web_trigger_build_firefox`    | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                               | `web_trigger.yml` → `build-firefox.yml`                         |
+| `web_trigger_build_firefox`    | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                               | `web_trigger.yml` → `build-firefox.yml`                          |
 | `crontab: 5 2 * * *`           | 定时（Asia/Shanghai） | 同上，`version` 固定 `latest`                                                                  | `build-firefox.yml` 的 `main`                                    |
-| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                          |
-| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * *`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                        |
+| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                           |
+| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * *`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                         |
 | `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                                                                    | `codewiki.yml`                                                   |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                         | `web_trigger.yml` → `codewiki.yml`                              |
+| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                         | `web_trigger.yml` → `codewiki.yml`                               |
 | `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                                                       | `sca.yml`、`knowledge-base.yml`                                  |
 | `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验                                                                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml` |
 | `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁                                                   | `sca.yml`                                                        |

@@ -1,0 +1,26 @@
+# 示例：用 alpine-run action 跑排障 / 巡检命令，产物收成 artifact
+# 用法：复制到 .github/workflows/（examples 下的文件不会被 Actions 执行）
+# 说明：image=alpine 走根镜像，命令由 /bin/sh -c 执行；bin-dir 非空才上传产物。
+name: diag
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '5 0 * * *' # UTC 00:05 = 北京时间 08:05
+
+jobs:
+  diag:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: dtapps/alpine@main # 生产建议钉 tag 或 commit sha
+        with:
+          image: alpine
+          working-directory: .
+          command: |
+            set -eu
+            mkdir -p out
+            { date; uname -a; wget --version | head -n 1; } | tee out/env.txt
+            curl -fsS -o /dev/null -w 'http=%{http_code}\n' https://example.com | tee out/http.txt
+            drill example.com | tee out/dns.txt
+          bin-dir: out
+          artifact-name: diag

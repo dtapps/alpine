@@ -1,0 +1,29 @@
+# 示例：三个镜像跑同一个矩阵，各自自报版本
+# 用法：复制到 .github/workflows/
+# 说明：image 是矩阵变量，路径拼接（根 / /chromium / /firefox）由 action 负责；
+#       fail-fast: false 保证一个镜像坏了也能看到另外两个的结果。
+name: matrix-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [alpine, chromium, firefox]
+    steps:
+      - uses: dtapps/alpine@main
+        with:
+          image: ${{ matrix.image }}
+          command: |
+            set -eu
+            case "${{ matrix.image }}" in
+              alpine) echo "alpine $(cat /etc/alpine-release)" ;;
+              chromium) chromium --version ;;
+              firefox) firefox --version ;;
+            esac
