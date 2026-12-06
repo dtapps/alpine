@@ -4,7 +4,7 @@
 
 同目录的 [README.md](README.md) 是一页速查，本目录把里面点到为止的部分展开成可操作的分册。两者冲突时以代码为准（见「事实来源」），并顺手修掉过时的那一份。
 
-> **仓库合并说明**：Firefox 镜像现在与 Alpine 基础镜像同仓库（`dtapp/alpine`）维护， 镜像地址是子路径 `docker.cnb.cool/dtapp/alpine/firefox`，并且 **Firefox 以本仓库构建的 Alpine 基础镜像为基座**（CI 按 digest 钉住，`latest` 由每天 `00:05` 的基座构建产出）。本目录文档从原独立的 `alpine-firefox` 仓库迁入，镜像地址、元数据键（`firefox_` 前缀）、脚本与流水线 文件名已同步；描述「仓库全貌」的段落（尤其 [architecture.md](architecture.md)、 [ci-pipeline.md](ci-pipeline.md)）按合并后的布局写。Alpine 基础镜像的文档在 [上一级目录](../alpine/index.md)。
+> **仓库合并说明**：Firefox 镜像与 Alpine 基础镜像、Chromium 镜像同仓库（`dtapp/alpine`）维护， 镜像地址是子路径 `docker.cnb.cool/dtapp/alpine/firefox`，并且 **Firefox 以本仓库构建的 Alpine 基础镜像为基座**（CI 按 digest 钉住，`latest` 由每天 CNB 北京 `00:05` / GitHub `00:05` UTC 的基座构建产出）。本目录文档从原独立的 `alpine-firefox` 仓库迁入，镜像地址、元数据键（`firefox_` 前缀）、脚本与流水线 文件名已同步。跨镜像重复的机制收在 [../common/](../common/)，本目录相关分册引用而不复述。Alpine 基础镜像与 Chromium 镜像的文档分别在 [../alpine/index.md](../alpine/index.md)、[../chromium/index.md](../chromium/index.md)。
 
 ## 从哪里开始
 
@@ -21,30 +21,45 @@
 
 ## 文档清单
 
-| 文档                                             | 内容                                                                | 对应实现                                        |
-|--------------------------------------------------|---------------------------------------------------------------------|-------------------------------------------------|
-| [architecture.md](architecture.md)               | 仓库全貌、触发矩阵、文件职责、关键设计取舍                          | `.cnb.yml`、`.cnb/workflows/**`                 |
-| [getting-started.md](getting-started.md)         | 拉取、无头截图与 PDF、容器内自检、作为基础镜像、按 digest 固定      | 制品库 + `Dockerfile`                           |
-| [dockerfile.md](dockerfile.md)                   | Dockerfile 逐段解析、依赖闭包与体积、字体与可选开关、加包标准       | `.cnb/docker/Dockerfile.firefox`                |
-| [mirrors.md](mirrors.md)                         | APK 源策略、Alpine 版本推导、源失效处置、供应链信任面               | `Dockerfile` 的换源段（仅 CNB）                 |
-| [build.md](build.md)                             | 本地与 CI 构建、buildx、多架构产物落地方式                          | `.cnb/scripts/build-firefox.sh`                 |
-| [ci-pipeline.md](ci-pipeline.md)                 | 事件矩阵、按钮与权限、imports、插件职责、改流水线步骤               | `.cnb.yml`、`.cnb/web_trigger.yml`、`workflows` |
-| [images-and-tags.md](images-and-tags.md)         | 镜像地址、标签契约、manifest list 与单平台标签、digest 固定         | 制品库 + 构建脚本                               |
-| [metadata-and-badges.md](metadata-and-badges.md) | 元数据键（含 `firefox_version`）、写入链路、徽章、按平台统计体积    | `build-firefox.sh`、`cnbcool/annotations`       |
-| [security-baseline.md](security-baseline.md)     | 镜像攻击面（Firefox 依赖、root 运行）、扫描能力、`.scanignore` 原则 | `.scanignore`、`.cnb/security/**`、`sca.yml`    |
-| [maintenance.md](maintenance.md)                 | 补丁节奏、版本升级、验证清单、周期性检查                            | `crontab`、`web_trigger_build_firefox`          |
-| [troubleshooting.md](troubleshooting.md)         | 症状到处置的总表与分主题排查（含无头启动、渲染、`/dev/shm`）        | 全仓库                                          |
-| [formatting.md](formatting.md)                   | `make format` 各目标、各格式化器配置、编辑器集成                    | `Makefile`、`.yamlfmt`                          |
+| 文档                                             | 内容                                                                                            | 对应实现                                     |
+|--------------------------------------------------|-------------------------------------------------------------------------------------------------|----------------------------------------------|
+| [architecture.md](architecture.md)               | 仓库全貌、触发矩阵、文件职责、关键设计取舍                                                      | `.cnb.yml`、`.cnb/workflows/**`              |
+| [getting-started.md](getting-started.md)         | 拉取、无头截图与 PDF、容器内自检、作为基础镜像、按 digest 固定                                  | 制品库 + `Dockerfile`                        |
+| [dockerfile.md](dockerfile.md)                   | Dockerfile 逐段解析、依赖闭包与体积、字体与可选开关、加包标准                                   | `.cnb/docker/Dockerfile.firefox`             |
+| [mirrors.md](mirrors.md)                         | 本镜像换源段的位置与差异；通用源策略见[共享页](../common/mirrors.md)                            | `Dockerfile` 的换源段（仅 CNB）              |
+| [build.md](build.md)                             | 本地与 CI 构建、buildx、多架构产物落地方式                                                      | `.cnb/scripts/build-firefox.sh`              |
+| [ci-pipeline.md](ci-pipeline.md)                 | 本镜像入口、10 步构建链、主版本断言与冒烟；通用机制见[共享页](../common/ci-and-schedules.md)    | `.cnb/scripts/build-firefox.sh`              |
+| [images-and-tags.md](images-and-tags.md)         | 本镜像地址、`version` 映射、变体与 digest；标签契约见[共享页](../common/tags.md)                | 制品库 + 构建脚本                            |
+| [metadata-and-badges.md](metadata-and-badges.md) | 元数据键（含 `firefox_version`）、徽章、本地核对；写入链路见[共享页](../common/metadata.md)     | `build-firefox.sh`、`cnbcool/annotations`    |
+| [security-baseline.md](security-baseline.md)     | 镜像攻击面（Firefox 依赖、root 运行）与取舍；扫描能力见[共享页](../common/security-and-scan.md) | `.scanignore`、`.cnb/security/**`、`sca.yml` |
+| [maintenance.md](maintenance.md)                 | 补丁节奏、版本升级、验证清单、周期性检查                                                        | `crontab`、`web_trigger_build_firefox`       |
+| [troubleshooting.md](troubleshooting.md)         | 症状到处置的总表与分主题排查（含无头启动、渲染、`/dev/shm`）                                    | 全仓库                                       |
+| [formatting.md](formatting.md)                   | 本镜像相关路径与格式化命令；规则见[共享页](../common/formatting.md)                             | `Makefile`、`.yamlfmt`                       |
+
+## 共享分册
+
+以下机制三个镜像一致，正文在 `docs/common/`，本目录只保留镜像差异：
+
+| 共享页                                                           | 内容                                                       |
+|------------------------------------------------------------------|------------------------------------------------------------|
+| [../common/ci-and-schedules.md](../common/ci-and-schedules.md)   | 三条流水线的组织、imports/source、插件、按钮、两平台定时表 |
+| [../common/tags.md](../common/tags.md)                           | 5 标签契约、基座对齐门禁、单平台派生、改名流程             |
+| [../common/metadata.md](../common/metadata.md)                   | 写入链路、公共 key、体积算法、`unknown`、徽章地址          |
+| [../common/security-and-scan.md](../common/security-and-scan.md) | 扫描能力、门禁语义、`.scanignore`、凭证、依赖节奏          |
+| [../common/mirrors.md](../common/mirrors.md)                     | APK 源策略、替换命令、失效处置、供应链信任面               |
+| [../common/formatting.md](../common/formatting.md)               | `make format` 七个目标与各格式化器配置                     |
 
 ## 与根目录文档的分工
 
-| 文件                                       | 定位                                                      |
-|--------------------------------------------|-----------------------------------------------------------|
-| [README.md](README.md)                     | Firefox 镜像的一页速查：有什么、怎么拉、怎么触发构建      |
-| [CONTRIBUTING.md](../../CONTRIBUTING.md)   | 贡献流程、硬性规则、PR 检查清单（三个镜像共用）           |
-| [SECURITY.md](../../SECURITY.md)           | 支持范围、漏洞报告渠道、已知取舍（三个镜像共用）          |
-| [`../alpine/index.md`](../alpine/index.md) | Alpine 基础镜像的文档索引                                 |
-| 本目录                                     | Firefox 镜像的展开版：机制说明 + 完整操作步骤，按主题分册 |
+| 文件                                           | 定位                                                       |
+|------------------------------------------------|------------------------------------------------------------|
+| [README.md](README.md)                         | Firefox 镜像的一页速查：有什么、怎么拉、怎么触发构建       |
+| [CONTRIBUTING.md](../../CONTRIBUTING.md)       | 贡献流程、硬性规则、PR 检查清单（三个镜像共用）            |
+| [SECURITY.md](../../SECURITY.md)               | 支持范围、漏洞报告渠道、已知取舍（三个镜像共用）           |
+| [`../alpine/index.md`](../alpine/index.md)     | Alpine 基础镜像的文档索引                                  |
+| [`../chromium/index.md`](../chromium/index.md) | Chromium 镜像的文档索引                                    |
+| [`../common/`](../common/)                     | 三个镜像共用的机制：流水线、标签、元数据、扫描、源、格式化 |
+| 本目录                                         | Firefox 镜像的展开版：机制说明 + 完整操作步骤，按主题分册  |
 
 `docs/` 不重复根文档的结论。需要引用时用相对链接，避免同一件事写两遍后逐渐不一致。
 
@@ -65,11 +80,11 @@
 
 ## 维护约定
 
-- 行为变更必须同步文档：改镜像 → [dockerfile.md](dockerfile.md) 与 [getting-started.md](getting-started.md)；改流水线 → [ci-pipeline.md](ci-pipeline.md)；改标签 → [images-and-tags.md](images-and-tags.md)；改元数据键 → [metadata-and-badges.md](metadata-and-badges.md)；改扫描配置 → [security-baseline.md](security-baseline.md)；改格式化 → [formatting.md](formatting.md)。
-- 徽章与元数据（各 key 含义、体积怎么算、`unknown` 什么含义）只在 [metadata-and-badges.md](metadata-and-badges.md) 解释，其它篇引用而不另立说法。
+- 行为变更必须同步文档：改镜像 → [dockerfile.md](dockerfile.md) 与 [getting-started.md](getting-started.md)；改流水线 → [ci-pipeline.md](ci-pipeline.md)；改标签 → [images-and-tags.md](images-and-tags.md)；改元数据键 → [metadata-and-badges.md](metadata-and-badges.md)；改扫描配置 → [security-baseline.md](security-baseline.md)；改格式化 → [formatting.md](formatting.md)。属于三个镜像共用的规则同时改 `docs/common/` 对应页。
+- 徽章与元数据（各 key 含义、体积怎么算、`unknown` 什么含义）在[共享页](../common/metadata.md)解释公共部分，本镜像的键在 [metadata-and-badges.md](metadata-and-badges.md)。
 - 安全取舍（root 运行、排障工具跟随基座、未签名、无层扫描）以 [SECURITY.md](../../SECURITY.md) 为准，`docs/` 只解释取舍的影响，不复述整张清单。
 - 提交前跑 `make format-markdown`，让表格与空行符合 `markdownfmt` 的结果。
-- 链接一律用相对路径：本目录内互链写 `xxx.md`，指向仓库根目录写 `../../xxx.md`，指向 Alpine 基础镜像文档写 `../xxx.md`。
+- 链接一律用相对路径：本目录内互链写 `xxx.md`，指向仓库根目录写 `../../xxx.md`，指向其它镜像或共享文档写 `../alpine/xxx.md`、`../chromium/xxx.md`、`../common/xxx.md`。
 - 新增文档要补进上面的「文档清单」表格，否则等于不存在。
 
 ## 相关文档

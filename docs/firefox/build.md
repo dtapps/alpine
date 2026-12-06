@@ -226,7 +226,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 ```
 
 - 不要在 `dtapp/alpine/firefox` 上做实验性推送：`latest` 是对外标签，一次错推会直接影响所有以 `FROM ...:latest` 构建的下游。另外它和 Alpine 基础镜像共用 `dtapp/alpine` 这个仓库前缀，试推时务必带上 `/firefox` 子路径，别把标签推到 `dtapp/alpine` 上。
-- 改完脚本用 `shfmt -i 2 -ci -bn -s -ln posix` 的规则对齐（`make format-shell`）。
+- 改完脚本用 `shfmt -i 2 -ci -bn -s -ln bash` 的规则对齐（`make format-shell`），再跑一遍 `shellcheck -s sh <file>`。
 
 ## 相关文档
 

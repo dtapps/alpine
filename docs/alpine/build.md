@@ -264,7 +264,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 ```
 
 - 不要在 `dtapp/alpine` 上做实验性推送：所有标签都会动（版本标签每天被覆盖、`3.25`/`latest` 被提升），一次错推会直接影响所有按这些标签拉取的下游，而且同名标签覆盖掉旧 digest 后无法还原。真正需要实验时推 `<你的命名空间>` 下的独立仓库或自造的临时标签。
-- 改完脚本用 `make format-shell`（`shfmt -w -i 2 -ci -bn -s -ln posix`）对齐格式，用 `make lint-shell`（`shellcheck -s sh`）过一遍静态检查，并在 PR 描述里写清改了哪一步。
+- 改完脚本用 `make format-shell`（`shfmt -w -i 2 -ci -bn -s -ln bash`）对齐格式，再用 `shellcheck -s sh <file>` 过一遍静态检查，并在 PR 描述里写清改了哪一步。
 
 ## 相关文档
 

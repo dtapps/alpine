@@ -81,7 +81,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 
 ## 元数据与徽章
 
-构建脚本把本次产物的 digest、版本、体积写到元数据文件，`cnbcool/annotations` 插件以 `type: ADD` + `fromJsonFile` 写进 commit annotation，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读取。Alpine 写 `.cnb/annotation.json`、Chromium 写 `.cnb/annotation-chromium.json`（文件名与 GitHub 侧一致，两个镜像各写各的，互不覆盖）。键分两组：Alpine 用 `image_*`，Chromium 用 `chromium_*` 前缀，避免同一个 commit 上互相覆盖。
+构建脚本把本次产物的 digest、版本、体积写到元数据文件，`cnbcool/annotations` 插件以 `type: ADD` + `fromJsonFile` 写进 commit annotation，README 徽章从 `/-/badge/annotation/commit/latest/{key}` 读取。Alpine 写 `.cnb/annotation.json`、Chromium 写 `.cnb/annotation-chromium.json`、Firefox 写 `.cnb/annotation-firefox.json`（文件名与 GitHub 侧一致，三个镜像各写各的，互不覆盖）。键分三组：Alpine 用 `image_*`，Chromium 用 `chromium_*`，Firefox 用 `firefox_*` 前缀，避免同一个 commit 上互相覆盖。
 
 软件包版本明细也在元数据里：Alpine 的 `apk_versions` 记录全部已装包，Chromium 的 `chromium_apk_versions` 只记录关键包（浏览器本体、显式安装项与安全敏感的传递依赖）。两者都是单行、空格分隔的 `name=version`，构建公告拿它做版本 diff；Chromium 的依赖闭包有 180+ 个包，全量记录会把评论淹没。
 
@@ -134,16 +134,16 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 
 ## 与 GitHub 侧的差异
 
-| 维度     | CNB                                                         | GitHub Actions                                                         |
-|----------|-------------------------------------------------------------|------------------------------------------------------------------------|
-| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`           | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                |
-| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports） | `secrets.GITHUB_TOKEN`（Actions 临时签发）                             |
-| builder  | `services: docker` 自带多架构 buildx                        | `docker/setup-qemu-action` + `docker/setup-buildx-action` 现装         |
-| arm64    | runner 内置 binfmt                                          | QEMU 模拟（chromium 多架构要几十分钟）                                 |
-| 缓存     | 两个镜像都用 registry 缓存（`<镜像>:buildcache`）           | 同左，CNB/GitHub 结构一致                                              |
-| 定时任务 | `main` 下 `crontab`，北京时间 00:05 / 01:05                 | `on.schedule`，UTC 16:05 / 17:05（= 北京时间 00:05 / 01:05，同一时刻） |
-| 元数据   | `.cnb/annotation.json` → commit annotation → 徽章           | `.github/annotation.json` → Step Summary + artifact                    |
-| 手动入口 | `web_trigger.yml` 按钮 + 输入项                             | `workflow_dispatch` + inputs                                           |
+| 维度     | CNB                                                         | GitHub Actions                                                                             |
+|----------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------|
+| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`           | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                                    |
+| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports） | `secrets.GITHUB_TOKEN`（Actions 临时签发）                                                 |
+| builder  | `services: docker` 自带多架构 buildx                        | `docker/setup-qemu-action` + `docker/setup-buildx-action` 现装                             |
+| arm64    | runner 内置 binfmt                                          | QEMU 模拟（浏览器镜像多架构要几十分钟）                                                    |
+| 缓存     | 三个镜像都用 registry 缓存（`<镜像>:buildcache`）           | 同左，CNB/GitHub 结构一致                                                                  |
+| 定时任务 | `main` 下 `crontab`，北京时间 00:05 / 01:05 / 02:05         | `on.schedule`，UTC 00:05 / 01:05 / 02:05（= 北京时间 08:05 / 09:05 / 10:05，**不同时刻**） |
+| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章          | `.github/annotation*.json` → Step Summary + artifact                                       |
+| 手动入口 | `web_trigger.yml` 按钮 + 输入项                             | `workflow_dispatch` + inputs                                                               |
 
 标签契约两边一致（`<alpine 版本>` / `<major.minor>` / `latest` + `-linux-{arch}` 派生），但各自构建、digest 不通用。
 

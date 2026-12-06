@@ -29,7 +29,7 @@
 | 派生镜像 `npm i puppeteer` 又下载了一份浏览器                    | `PUPPETEER_SKIP_DOWNLOAD=1` 被覆盖或丢失                                      | 别覆盖它；确实要官方 Chromium 时才覆盖                                        | 本册「镜像内路径与环境变量」           |
 | 容器内时间是 UTC                                                 | 时区未生效，`/etc/localtime` 被覆盖或删了 tzdata                              | 检查时区文件与 `TZ` 变量                                                      | [Dockerfile 解析](dockerfile.md)       |
 | 容器里找不到 `curl` / `nc` / `drill` / `git`                     | 用错了镜像，或派生镜像裁掉了基座里的工具（本镜像默认继承它们）                | 对照 `FROM`；需要 `dig` 时在派生镜像加 `bind-tools`                           | [安全基线](security-baseline.md)       |
-| `make format` 报 command not found                               | 本机缺四个格式化工具之一                                                      | 按工具链文档安装                                                              | [格式化](formatting.md)                |
+| `make format` 报 command not found                               | 本机缺对应的格式化工具                                                        | 按工具链文档安装                                                              | [格式化](formatting.md)                |
 | 页面没有构建按钮 / 点了不触发                                    | 按钮 `event` 与 workflow 触发键不一致或未 include                             | 三处事件名对齐                                                                | [CI 流水线](ci-pipeline.md)            |
 | PR 被 SCA 拦住                                                   | `failOnSeverity: high` 命中 high 及以上漏洞                                   | 升级包或确认误报，不要关掉门禁                                                | [安全基线](security-baseline.md)       |
 

@@ -22,7 +22,7 @@
 
 - **定位不同**：Alpine 是「进容器就能 `apk add` / `curl` / `drill` / `git` / `nc` 的调试基座」，几十 MB；Chromium 与 Firefox 是「容器里跑无头浏览器」的运行环境，数百 MB，并继承前者的工具与配置。
 - **依赖关系**：两个浏览器镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `<仓库 slug>:<alpine 版本>` 解析 digest 钉住），不基于 Docker Hub 的官方 `alpine`；Dockerfile 的默认基座仍是官方 `alpine:${ALPINE_VERSION}`，只服务不依赖私有仓库的本地构建。`-headless` 不是发布变体，需要时用两个平台各自的 `Dockerfile.headless` 基于已发布镜像自行派生。
-- **发布有先后**：两个平台定时对齐（CNB `00:05` / `01:05` / `02:05`，Asia/Shanghai；GitHub cron 是 UTC，换算成 `16:05 / 17:05 / 18:05 UTC` = 同时刻）。Alpine 先产基座，Chromium 与 Firefox 各晚一小时，两条浏览器流水线错峰。基座标签缺失时浏览器构建直接失败，两个平台各自等待自己的基座，digest 互不通用。
+- **发布有先后**：两个平台各自按 `00:05 / 01:05 / 02:05` 起跑，但时区不同——CNB 按 Asia/Shanghai（北京 00:05 / 01:05 / 02:05），GitHub cron 只认 UTC（UTC 00:05 / 01:05 / 02:05 = 北京时间 08:05 / 09:05 / 10:05），两平台**不是同一时刻**。两侧都保证 Alpine 先产基座，Chromium 与 Firefox 各晚一小时、彼此错峰。基座标签缺失时浏览器构建直接失败，两个平台各自等待自己的基座，digest 互不通用。
 - **标签同构**：两个平台、三个镜像都用同一套 5 标签契约：`<alpine 版本>` / `<major.minor>` / `latest` / `<版本>-linux-{amd64,arm64}`；Chromium 与 Firefox 分别挂在子路径 `/chromium`、`/firefox` 下，命名空间独立。`latest` 与 minor 只在基座同名标签已对齐时提升。详见各自的 `images-and-tags.md`。
 
 ## 快速使用
@@ -95,6 +95,7 @@ FROM ghcr.io/dtapps/alpine:latest
 ├── annotation-firefox.json         # Firefox 镜像元数据（.gitignore 已排除）
 └── dependabot.yml                  # GitHub Actions 与 Docker 基础镜像依赖更新
 docs/
+├── common/                         # 三个镜像共用的机制（流水线、标签、元数据、扫描、源、格式化）
 ├── alpine/                         # Alpine 基础镜像文档（README + index + 12 篇）
 ├── chromium/                       # Chromium 镜像文档（README + index + 12 篇）
 ├── firefox/                        # Firefox 镜像文档（README + index + 12 篇）
@@ -118,7 +119,7 @@ GitHub 的 hosted runner 在境外，直连官方源最快，这一侧的 Docker
 
 ## 约定
 
-- 提交前跑 `make format`（yamlfmt / markdownfmt / shfmt / dockerfmt）与 `make lint-shell`；范围包含 `.cnb/`、`.github/` 两侧的脚本、Dockerfile 与流水线配置。
+- 提交前跑 `make format`（yamlfmt / markdownfmt / shfmt / dockerfmt）；范围包含 `.cnb/`、`.github/` 两侧的脚本、Dockerfile 与流水线配置。改了脚本再跑 `shellcheck -s sh <file>`。
 - 标签是对外契约：改名或删除标签要先按各镜像 `images-and-tags.md` 里的兼容流程走；制品库列表里「多架构 / 单平台」和「压缩后 vs 解压后」的口径，见三个镜像 README 的「制品库列表里的标签与数字怎么读」一节。两个平台都使用 registry 缓存，列表里会各多一个 `buildcache` 缓存清单，它不是可拉取的镜像标签。
 - 两个平台的 Dockerfile 与脚本是两份副本（`.cnb/`、`.github/`）：改镜像内容、标签规则或冒烟断言时两处都要改；只改平台胶水时各改各的。平台层说明见 [docs/cnb.md](docs/cnb.md) 与 [docs/github.md](docs/github.md)。
 - 安全报告走 [SECURITY.md](SECURITY.md)，贡献流程与硬性规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。

@@ -1,6 +1,6 @@
 # 仓库架构
 
-> 本仓库同时维护两个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`）与 Chromium 镜像（`.cnb/docker/Dockerfile.chromium`）。Chromium 镜像**叠在本仓库构建的 Alpine 基础镜像上**，所以两条链路不是并列而是有依赖：基座先出，Chromium 再按 digest 引用。本篇只讲 Chromium 这一条：事件触发 → 解析基座 → buildx 多架构构建 → 推制品库 → 写 commit 元数据 → README 徽章展示。Alpine 基础镜像自身的文档在[上一级目录](../alpine/index.md)。
+> 本仓库同时维护三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`）、Chromium 镜像（`.cnb/docker/Dockerfile.chromium`）与 Firefox 镜像（`.cnb/docker/Dockerfile.firefox`）。两个浏览器镜像都**叠在本仓库构建的 Alpine 基础镜像上**，所以链路不是并列而是有依赖：基座先出，浏览器镜像再按 digest 引用。本篇只讲 Chromium 这一条：事件触发 → 解析基座 → buildx 多架构构建 → 推制品库 → 写 commit 元数据 → README 徽章展示。Alpine 基础镜像与 Firefox 镜像的文档分别在[上一级目录](../alpine/index.md)、[Firefox 文档](../firefox/index.md)。
 
 ## 全貌
 
@@ -64,30 +64,30 @@
 
 ## 仓库文件职责
 
-| 路径                                      | 作用                                                              |
-|-------------------------------------------|-------------------------------------------------------------------|
-| `.cnb.yml`                                | 流水线入口：`include` 各 workflow，定义定时任务                   |
-| `.cnb/workflows/build-alpine.yml`         | 另一条流水线：Alpine 基础镜像，Chromium 的基座                    |
-| `.cnb/workflows/build-chromium.yml`       | Chromium 镜像的构建流水线（按钮 + 定时）                          |
-| `.cnb/workflows/sca.yml`                  | 漏洞 / License / SBOM 扫描                                        |
-| `.cnb/workflows/code-review.yml`          | PR 上的 AI 代码评审                                               |
-| `.cnb/workflows/cnb-sechook.yml`          | PR 上汇总扫描与敏感信息统计                                       |
-| `.cnb/workflows/code-security-config.yml` | 校验安全扫描配置本身是否合法                                      |
-| `.cnb/workflows/codewiki.yml`             | Code Wiki 生成（tag 与按钮两条入口）                              |
-| `.cnb/workflows/knowledge-base.yml`       | 知识库构建与 Issue 同步                                           |
-| `.cnb/scripts/build-alpine.sh`            | Alpine 基础镜像的构建逻辑，产出 Chromium 的基座                   |
-| `.cnb/scripts/build-chromium.sh`          | Chromium 镜像构建、推送、元数据汇总的实际逻辑                     |
-| `.cnb/docker/Dockerfile.alpine`           | Alpine 基础镜像定义，Chromium 镜像 `FROM` 的就是它                |
-| `.cnb/docker/Dockerfile.chromium`         | Chromium 镜像定义（基座 + Chromium 运行依赖，中性镜像）           |
-| `.cnb/docker/Dockerfile.headless`         | 本地派生用：叠一层默认启动参数 + `tini` 当 PID 1（CI 不发布）     |
-| `.cnb/web_trigger.yml`                    | 自定义按钮、权限、输入项                                          |
-| `.cnb/settings.yml`                       | 仓库界面资源（issue 按钮图、reaction 动图）                       |
-| `.cnb/security/code_scan_config.yml`      | 安全扫描配置，`ignoreFrom` 指向 `.scanignore`                     |
-| `.scanignore`                             | 扫描排除清单（gitignore 语义），两个镜像共用                      |
-| `Makefile`                                | `make format` 及四个子目标（一次覆盖两个镜像的脚本与 Dockerfile） |
-| `.yamlfmt`                                | YAML 格式化规则                                                   |
-| `docs/`                                   | Alpine 基础镜像的分册文档                                         |
-| `docs/chromium/`                          | 本目录：Chromium 镜像的分册文档                                   |
+| 路径                                      | 作用                                                            |
+|-------------------------------------------|-----------------------------------------------------------------|
+| `.cnb.yml`                                | 流水线入口：`include` 各 workflow，定义定时任务                 |
+| `.cnb/workflows/build-alpine.yml`         | 另一条流水线：Alpine 基础镜像，Chromium 的基座                  |
+| `.cnb/workflows/build-chromium.yml`       | Chromium 镜像的构建流水线（按钮 + 定时）                        |
+| `.cnb/workflows/sca.yml`                  | 漏洞 / License / SBOM 扫描                                      |
+| `.cnb/workflows/code-review.yml`          | PR 上的 AI 代码评审                                             |
+| `.cnb/workflows/cnb-sechook.yml`          | PR 上汇总扫描与敏感信息统计                                     |
+| `.cnb/workflows/code-security-config.yml` | 校验安全扫描配置本身是否合法                                    |
+| `.cnb/workflows/codewiki.yml`             | Code Wiki 生成（tag 与按钮两条入口）                            |
+| `.cnb/workflows/knowledge-base.yml`       | 知识库构建与 Issue 同步                                         |
+| `.cnb/scripts/build-alpine.sh`            | Alpine 基础镜像的构建逻辑，产出 Chromium 的基座                 |
+| `.cnb/scripts/build-chromium.sh`          | Chromium 镜像构建、推送、元数据汇总的实际逻辑                   |
+| `.cnb/docker/Dockerfile.alpine`           | Alpine 基础镜像定义，Chromium 镜像 `FROM` 的就是它              |
+| `.cnb/docker/Dockerfile.chromium`         | Chromium 镜像定义（基座 + Chromium 运行依赖，中性镜像）         |
+| `.cnb/docker/Dockerfile.headless`         | 本地派生用：叠一层默认启动参数 + `tini` 当 PID 1（CI 不发布）   |
+| `.cnb/web_trigger.yml`                    | 自定义按钮、权限、输入项                                        |
+| `.cnb/settings.yml`                       | 仓库界面资源（issue 按钮图、reaction 动图）                     |
+| `.cnb/security/code_scan_config.yml`      | 安全扫描配置，`ignoreFrom` 指向 `.scanignore`                   |
+| `.scanignore`                             | 扫描排除清单（gitignore 语义），三个镜像共用                    |
+| `Makefile`                                | `make format` 及七个目标（一次覆盖三个镜像的脚本与 Dockerfile） |
+| `.yamlfmt`                                | YAML 格式化规则                                                 |
+| `docs/`                                   | 三个镜像的分册文档 + `docs/common/` 共享页                      |
+| `docs/chromium/`                          | 本目录：Chromium 镜像的分册文档                                 |
 
 Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自成一体地承载「流水线 + 镜像定义」；本地构建时用 `-f .cnb/docker/Dockerfile.chromium` 显式指定，构建上下文仍是仓库根目录。`-cjk` 与 `-headless` 的配方保留在仓库里，但 CI 不再发布：`-cjk` 走 `--build-arg WITH_CJK=1` 复用同一份 Dockerfile，`-headless` 走独立文件 `.cnb/docker/Dockerfile.headless`，由下游按需派生。
 

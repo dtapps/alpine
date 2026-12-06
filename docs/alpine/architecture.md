@@ -1,6 +1,6 @@
 # 仓库架构
 
-> 一个 Dockerfile 加一组 CNB 流水线：事件触发 → buildx 多架构构建 → 推制品库 → 写 commit 元数据 → README 徽章展示，四条链路各自独立、只靠提交和制品库耦合。
+> 本仓库维护三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`）、Chromium 镜像与 Firefox 镜像；两个浏览器镜像**叠在本仓库构建的 Alpine 基础镜像上**，所以链路是「基座先出，浏览器按 digest 引用」而不是并列。本篇只讲 Alpine 这一条：事件触发 → buildx 多架构构建 → 推制品库 → 写 commit 元数据 → README 徽章展示；Chromium 与 Firefox 的差异见各自的 `architecture.md`。
 
 ## 全貌
 
@@ -55,7 +55,7 @@
 | `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁             | `sca.yml`                                                                   |
 | `issue.open` / `issue.comment` | Issue                 | 知识库同步                                               | `knowledge-base.yml`                                                        |
 
-手动按钮共两个：「打包 Alpine 镜像（多架构 amd64 + arm64）」与「生成 Code Wiki」，都要求 owner / master / developer 角色。
+手动按钮共四个：「打包 Alpine 镜像」「打包 Chromium 镜像」「打包 Firefox 镜像」与「生成 Code Wiki」，都要求 owner / master / developer 角色。本篇只展开 Alpine 这一条，浏览器镜像的链路见 [Chromium](../chromium/architecture.md)、[Firefox](../firefox/architecture.md)。
 
 ## 仓库文件职责
 
@@ -75,7 +75,7 @@
 | `.cnb/settings.yml`                       | 仓库界面资源（issue 按钮图、reaction 动图）     |
 | `.cnb/security/code_scan_config.yml`      | 安全扫描配置，`ignoreFrom` 指向 `.scanignore`   |
 | `.scanignore`                             | 扫描排除清单（gitignore 语义）                  |
-| `Makefile`                                | `make format` 及四个子目标                      |
+| `Makefile`                                | `make format` 及七个子目标                      |
 | `.yamlfmt`                                | YAML 格式化规则                                 |
 | `.dockerignore`                           | 构建上下文排除清单，把上下文压到约 0.1 MB       |
 | `docs/`                                   | 本目录：分册文档                                |

@@ -8,14 +8,15 @@ Alpine 镜像的完整文档在 [`index.md`](index.md)：快速上手、Dockerfi
 
 ## 这是哪个镜像
 
-本仓库同时发布两个镜像，本篇只讲**纯 Alpine 基础镜像**（`docker.cnb.cool/dtapp/alpine`）：
+本仓库同时发布三个镜像，本篇只讲**纯 Alpine 基础镜像**（`docker.cnb.cool/dtapp/alpine`）：
 
 | 镜像                             | 地址                                    | Dockerfile                                               | 文档                                      |
 |----------------------------------|-----------------------------------------|----------------------------------------------------------|-------------------------------------------|
 | **Alpine 基础镜像**（本篇）      | `docker.cnb.cool/dtapp/alpine`          | `.cnb/docker/Dockerfile.alpine`                          | 本 README + [`index.md`](index.md)        |
 | Alpine + Chromium 无头浏览器镜像 | `docker.cnb.cool/dtapp/alpine/chromium` | `.cnb/docker/Dockerfile.chromium`、`Dockerfile.headless` | [`docs/chromium/`](../chromium/README.md) |
+| Alpine + Firefox 无头浏览器镜像  | `docker.cnb.cool/dtapp/alpine/firefox`  | `.cnb/docker/Dockerfile.firefox`                         | [`docs/firefox/`](../firefox/README.md)   |
 
-两者有依赖：Chromium 镜像 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `version` 解析同名标签的 digest 钉住），因此继承基座的时区、源与 `curl` / `drill` / `git` / `nc`；本仓库的 Alpine 基础镜像本身则只用官方 `alpine:latest` 作基座。标签空间互不重叠：Chromium 的标签挂在子路径 `/chromium` 下，不会覆盖 `dtapp/alpine:latest`。仓库总览见[根目录 README](../../README.md)。
+两个浏览器镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `version` 解析同名标签的 digest 钉住），因此继承基座的时区、源与 `curl` / `drill` / `git` / `nc`；本仓库的 Alpine 基础镜像本身则只用官方 `alpine:latest` 作基座。标签空间互不重叠：浏览器镜像的标签分别挂在子路径 `/chromium`、`/firefox` 下，不会覆盖 `dtapp/alpine:latest`。仓库总览见[根目录 README](../../README.md)。
 
 ## 镜像里有什么
 
@@ -111,7 +112,7 @@ FROM docker.cnb.cool/dtapp/alpine:latest
 两种方式，产物一致：
 
 - 手动：仓库页面 → 流水线 → 点击「打包 Alpine 镜像（多架构 amd64 + arm64）」按钮。`version` 可留空（等价于 `latest`，跟随上游），也可填 `3.25`、`3.25.1` 或 `3.25.1@sha256:<64 位 hex>`
-- 定时：每天 `00:05`（Asia/Shanghai）自动构建。**定时任务没有按钮输入，`version` 传不了**，等价于留空：走 `Dockerfile` 默认的 `alpine:latest`，自动跟随上游补丁与小版本；想钉某个版本（`3.25` / `3.25.1` / digest）只能手动点按钮。
+- 定时：CNB 每天 `00:05`（Asia/Shanghai）自动构建；GitHub 侧为 UTC `00:05`（= 北京 `08:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。**定时任务没有按钮输入，`version` 传不了**，等价于留空：走 `Dockerfile` 默认的 `alpine:latest`，自动跟随上游补丁与小版本；想钉某个版本（`3.25` / `3.25.1` / digest）只能手动点按钮。
 
 一次 `docker buildx build --platform linux/amd64,linux/arm64 --push` 直接产出多架构 manifest list， 单平台标签与 `latest` 都是在这之后用 `imagetools create` 从版本标签派生的，不存在「先构建、再等两条都完成、 最后合并清单」的时序问题，也不需要额外的合并任务。构建读写自己的 `<镜像>:buildcache`，装包层的失效点是 APK 索引指纹：索引不变就命中，任何包升级就重跑 `apk add`，所以「重建 = 刷新依赖」仍然成立，但没变化时不再白装一遍。机制见[缓存实现](../cache-implementation.md)。
 
@@ -185,17 +186,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ## 改完配置后跑格式化
 
-YAML、Markdown、Shell、Dockerfile 四类文件统一由 `make format` 处理：
-
-```bash
-make format          # 全部
-make format-yaml     # 仅 YAML（.cnb 目录与 .cnb.yml）
-make format-markdown # 仅 Markdown
-make format-shell    # 仅 .cnb/scripts 下的 shell
-make format-docker   # 仅 .cnb 下的 Dockerfile
-```
-
-需要本机已安装 `yamlfmt`、`markdownfmt`、`shfmt`、`dockerfmt`（Homebrew 或 `go install`，例如 `mvdan.cc/sh/v3/cmd/shfmt@latest`、`github.com/google/yamlfmt/cmd/yamlfmt@latest`）。
+所有 YAML / Markdown / Shell / Dockerfile 由 `make format` 统一处理，七个目标、工具安装与 `FORMAT_STRICT` 见[格式化与本地工具链（共享）](../common/formatting.md)。本镜像改动只需记得提交前跑一次 `make format`。
 
 YAML 的格式化规则在 `.yamlfmt`（缩进 2 空格、保留空行、引号统一单引号），Shell 规则为 `shfmt -i 2 -ci -bn -s -ln bash`。
 
@@ -216,7 +207,7 @@ YAML 的格式化规则在 `.yamlfmt`（缩进 2 空格、保留空行、引号�
 ├── LICENSE                  # MIT
 ├── CONTRIBUTING.md          # 贡献流程与硬性规则
 ├── SECURITY.md              # 漏洞报告渠道与已知取舍
-├── docs/                    # 两个镜像的分册文档
+├── docs/                    # 三个镜像的分册文档
 │   ├── alpine/              # ← 本篇：Alpine 基础镜像（索引 index.md）
 │   └── chromium/            # Chromium 镜像（索引 index.md）
 └── .cnb/

@@ -140,7 +140,7 @@ USER chrome
 - 手动：仓库页面 → 流水线 → 点击「打包 Chromium 镜像（多架构 amd64 + arm64）」按钮。
   - `version`：留空（按 `latest` 处理），或填 `3.24` / `3.24.3` 这类已在本仓库基座 registry 存在的标签 —— 这是 **Alpine 版本**，不是 Chromium 版本；`3.24` 需要基座的 minor 标签，`3.24.3` 需要先以该版本构建过基座；
   - `expected_chromium_major`：留空 = 用 Dockerfile 的 `EXPECTED_CHROMIUM_MAJOR`（当前为空，即不校验）；填 `156` = 显式确认上游换了主版本；填 `any` = 跳过断言。它只影响「版本不符就构建失败」这条断言，**不能指定安装某个旧版 Chromium**——chromium 包由 Alpine 分支的仓库决定，仓库里只保留当前版本。
-- 定时：每天 `01:05`（Asia/Shanghai）自动构建一次 `latest`。它排在基座构建（`00:05`）之后 1 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
+- 定时：CNB 每天 `01:05`（Asia/Shanghai）自动构建一次 `latest`；GitHub 侧为 UTC `01:05`（= 北京 `09:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。它排在基座构建（`00:05`）之后 1 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
   - `version` = 空 → 基座取 `dtapp/alpine:latest`（00:05 产出，当前是 3.24 分支）；
   - `expected_chromium_major` = 空 → 不校验，跟随上游。定时任务因此不会因为上游换主版本变红；想主动盯版本，手动触发时填 `expected_chromium_major=<新主版本>`（或确认可用后填 `any`）。
 
@@ -238,17 +238,7 @@ Chromium 依赖较多，首次构建耗时明显长于纯 alpine 镜像；同一
 
 ## 改完配置后跑格式化
 
-YAML、Markdown、Shell、Dockerfile 四类文件统一由 `make format` 处理：
-
-```bash
-make format          # 全部
-make format-yaml     # 仅 YAML（.cnb 目录与 .cnb.yml）
-make format-markdown # 仅 Markdown
-make format-shell    # 仅 .cnb/scripts 下的 shell
-make format-docker   # 仅 .cnb 下的 Dockerfile
-```
-
-需要本机已安装 `yamlfmt`、`markdownfmt`、`shfmt`、`dockerfmt`（Homebrew 或 `go install`，例如 `mvdan.cc/sh/v3/cmd/shfmt@latest`、`github.com/google/yamlfmt/cmd/yamlfmt@latest`）。
+所有 YAML / Markdown / Shell / Dockerfile 由 `make format` 统一处理，七个目标、工具安装与 `FORMAT_STRICT` 见[格式化与本地工具链（共享）](../common/formatting.md)。本镜像改动只需记得提交前跑一次 `make format`。
 
 YAML 的格式化规则在 `.yamlfmt`（缩进 2 空格、保留空行、引号统一单引号），Shell 规则为 `shfmt -i 2 -ci -bn -s -ln bash`。
 
@@ -273,16 +263,18 @@ Chromium 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯
 │   ├── workflows/                 # 各触发事件的流水线（build-alpine / build-chromium / ...）
 │   ├── security/                  # 安全扫描配置
 │   ├── settings.yml               # 仓库界面（issue 按钮图等）
-│   └── web_trigger.yml            # 自定义按钮（两个镜像各一个）
-├── docs/                    # 两个镜像的分册文档，结构对称
+│   └── web_trigger.yml            # 自定义按钮（三个镜像各一个）
+├── docs/                    # 三个镜像的分册文档 + common/ 共享页
+│   ├── common/              # 流水线、标签、元数据、扫描、源、格式化
 │   ├── alpine/              # Alpine 基础镜像（索引 index.md）
-│   └── chromium/            # ← 本篇：Chromium 镜像（索引 index.md）
-├── Makefile                 # make format（一次覆盖两个镜像）
+│   ├── chromium/            # ← 本篇：Chromium 镜像（索引 index.md）
+│   └── firefox/             # Firefox 镜像（索引 index.md）
+├── Makefile                 # make format（一次覆盖三个镜像）
 ├── .yamlfmt                 # yamlfmt 规则
 ├── .scanignore              # 安全扫描排除清单
 ├── LICENSE                  # MIT
-├── CONTRIBUTING.md          # 贡献流程与硬性规则（两个镜像共用）
-└── SECURITY.md              # 漏洞报告渠道与已知取舍（两个镜像共用）
+├── CONTRIBUTING.md          # 贡献流程与硬性规则（三个镜像共用）
+└── SECURITY.md              # 漏洞报告渠道与已知取舍（三个镜像共用）
 ```
 
 ## 常见问题

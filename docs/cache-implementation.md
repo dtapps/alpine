@@ -24,7 +24,7 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 
 「每天跟最新」的语义不变：定时任务每天仍然解析一次索引，只是没变化时不再白装 184 个包 / 761 MiB。
 
-## 两个镜像与各自的缓存 ref
+## 三个镜像与各自的缓存 ref
 
 缓存按镜像隔离，互不共用：
 
@@ -32,8 +32,9 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 |-----------------|------------------------------|-----------------------------------------|
 | Alpine 基础镜像 | `<registry>/<slug>`          | `<registry>/<slug>:buildcache`          |
 | Chromium        | `<registry>/<slug>/chromium` | `<registry>/<slug>/chromium:buildcache` |
+| Firefox         | `<registry>/<slug>/firefox`  | `<registry>/<slug>/firefox:buildcache`  |
 
-Chromium 的基座就是本仓库构建的 Alpine 镜像，但它有自己的装包层（chromium 闭包），所以必须用自己的 cache ref；共用会把两套完全不同的层混在一起。
+两个浏览器镜像的基座都是本仓库构建的 Alpine 镜像，但它们各有自己的装包层（chromium / firefox 闭包），所以必须用自己的 cache ref；共用会把几套完全不同的层混在一起。
 
 ## 改造点一：`LABEL` 移到文件最后
 
@@ -114,7 +115,7 @@ fi
 
 ## 改造点三：registry 缓存与 `build_image()`
 
-缓存写到镜像自己的 `buildcache` 标签，`mode=min`（两个镜像都是单阶段构建，所有层都在最终镜像里）。
+缓存写到镜像自己的 `buildcache` 标签，`mode=min`（三个镜像都是单阶段构建，所有层都在最终镜像里）。
 
 先探测缓存 ref 是否存在，再决定加不加 `--cache-from`：第一次构建时它还不存在，有些 buildx 版本直接传会报错。
 
@@ -214,7 +215,7 @@ GitHub 侧原来用 `type=gha`，这次一并换成 registry 缓存：
 - [X] Alpine 构建加 `--pull`，确保基础镜像 digest 刷新。
 - [X] annotation 加 `apk_index_digest` / `cache`（Chromium 加 `chromium_` 前缀）。
 - [X] 每个镜像用自己的 cache ref，不共用。
-- [X] 跑格式化与 lint（`shfmt -i 2 -ci -bn -s -ln posix` + `shellcheck -s sh -S warning`）。
+- [X] 跑格式化与 lint（`shfmt -i 2 -ci -bn -s -ln bash` + `shellcheck -s sh -S warning`）。
 
 ## 怎么验证
 
