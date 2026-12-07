@@ -8,7 +8,7 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 
 本仓库的镜像都是「`FROM alpine` + `apk add` 一批包」。如果装包层只写 `apk add --no-cache chromium ...`，那么只要父层（基础镜像）和命令文本不变，这一层就永远命中第一次构建的产物——上游把 chromium 从 155 升到 156，镜像里还是旧的。
 
-「每天重建 = 刷新依赖」因此需要一个新的失效信号。我们用的是 **APK 仓库索引指纹**：
+「每次重建 = 刷新依赖」因此需要一个新的失效信号。我们用的是 **APK 仓库索引指纹**：
 
 1. 在基础镜像容器里跑 `apk update`；
 2. 对 `/var/cache/apk/APKINDEX.*` 求 `sha256`，得到 `APK_INDEX_DIGEST`；
@@ -22,7 +22,7 @@ buildx 的层缓存键 = **父层 digest + 指令文本 + 所有 build-arg 的�
 | 任意包升级（含 chromium） | 变了   | 只重建装包层，`apk add` 拿到新包 |
 | 基础镜像 digest 变了      | 变了   | 装包层及之后全部重建（符合预期） |
 
-「每天跟最新」的语义不变：定时任务每天仍然解析一次索引，只是没变化时不再白装 184 个包 / 761 MiB。
+「每次跟最新」的语义不变：定时任务每次仍然解析一次索引，只是没变化时不再白装 184 个包 / 761 MiB。
 
 ## 三个镜像与各自的缓存 ref
 
@@ -253,7 +253,7 @@ git diff HEAD -- .cnb/scripts/build-alpine.sh .github/scripts/build-alpine.sh \
 
 ## 踩过的坑
 
-1. **`LABEL` 不放最后，缓存基本白做。** `BUILD_DATE` 每次构建都变，它下面的层每天全 miss。
+1. **`LABEL` 不放最后，缓存基本白做。** `BUILD_DATE` 每次构建都变，它下面的层每次全 miss。
 2. **索引指纹必须和实际构建用同一个源。** CNB 换腾讯云、GitHub 用官方源；解析时改了源，构建时没改（或反过来），指纹就和真实索引对不上。
 3. **Chromium 解析要用 digest 引用。** 用 `:latest` 解析、用 `@digest` 构建，中间基座被别的流水线挪走时，指纹会对不上。
 4. **`mode=min` 只适合单阶段构建。** 多阶段构建的中间层不在最终镜像里，`min` 导不出来，要改 `mode=max`。

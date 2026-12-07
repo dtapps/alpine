@@ -30,13 +30,13 @@
 ## 拉取镜像
 
 ```bash
-# 跟随上游，随每天 02:05（Asia/Shanghai）的定时构建更新
+# 跟随上游，随每周一、三、五 02:05（Asia/Shanghai）的定时构建更新
 docker pull docker.cnb.cool/dtapp/alpine/firefox:latest
 
 # 某个 Alpine 分支（滚动 minor）
 docker pull docker.cnb.cool/dtapp/alpine/firefox:3.25
 
-# 某次具体版本的产物（同名标签每天被覆盖，要固定请按 digest）
+# 某次具体版本的产物（同名标签每次构建被覆盖，要固定请按 digest）
 docker pull docker.cnb.cool/dtapp/alpine/firefox:3.25.1
 
 # 工具链只吃「一标签一平台」时用单平台标签

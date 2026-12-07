@@ -78,7 +78,7 @@ imports:
 SCA 报告 high / critical
   → 确认是哪个包
   → 上游 Alpine 是否已发布修复
-      ├─ 已修复 → 等次日定时构建，或立即手动触发
+      ├─ 已修复 → 等下一次定时构建，或立即手动触发
       └─ 未修复 → 等上游；不要用 .scanignore 或注释 failOnSeverity 让报告消失
 ```
 

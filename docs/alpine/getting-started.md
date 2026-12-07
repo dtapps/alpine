@@ -14,27 +14,27 @@
 | 用户     | root，未创建非 root 用户（生产镜像由下游自行降权）                                               |
 | 入口     | 无 `ENTRYPOINT` / `CMD` / `HEALTHCHECK`，由下游镜像自己声明                                      |
 
-基座默认跟随上游 `latest`，所以同一个标签隔几周再拉，里面的 alpine 版本可能已经从 `3.25.1` 变成 `3.25.2`——这是有意的，定时任务每天重建就是为了把上游补丁吃进来。「这一份到底是哪个版本」不会丢：版本标签名就是具体版本号（如 `3.25.1`），镜像 label 里还记着当时基座的 digest，commit 元数据里也有一份 `image_digest`。
+基座默认跟随上游 `latest`，所以同一个标签隔几周再拉，里面的 alpine 版本可能已经从 `3.25.1` 变成 `3.25.2`——这是有意的，定时任务（CNB 每周一、三、五，GitHub 每天）重建就是为了把上游补丁吃进来。「这一份到底是哪个版本」不会丢：版本标签名就是具体版本号（如 `3.25.1`），镜像 label 里还记着当时基座的 digest，commit 元数据里也有一份 `image_digest`。
 
 镜像内容由 `.cnb/docker/Dockerfile.alpine` 决定，逐段解析见 [Dockerfile 解析](dockerfile.md)。注意 DNS 工具是 `drill` 而不是 `dig`：两者语法接近但命令名不同，`dig +short` 在这里会 `command not found`。
 
 ## 拉取镜像
 
 ```bash
-# 移动标签，随每天 00:05 的定时构建前进（基座跟随上游 latest）
+# 移动标签，随定时构建（CNB 每周一、三、五 00:05）前进（基座跟随上游 latest）
 docker pull docker.cnb.cool/dtapp/alpine:latest
 
 # 滚动 minor 标签，跟随该分支最近一次成功构建
 docker pull docker.cnb.cool/dtapp/alpine:3.25
 
-# 版本标签：就是 alpine 的实际版本号，每天重建会覆盖同名标签
+# 版本标签：就是 alpine 的实际版本号，每次重建会覆盖同名标签
 docker pull docker.cnb.cool/dtapp/alpine:3.25.1
 
 # 在 amd64 机器上取 arm64 的单平台镜像
 docker pull --platform linux/arm64 docker.cnb.cool/dtapp/alpine:latest
 ```
 
-三条标签都会动：`latest` 与 `3.25` 在冒烟通过后被提升，`3.25.1` 这种版本标签每天被重建结果覆盖（上游还是同一个 patch 时）。所以**标签只说明「这条线现在指向什么」，不承诺内容不变**；要固定某一份产物，只能用 digest，见下文「按 digest 固定拉取」。版本标签的好处是可读：`3.25.1` 一眼看出吃的是哪个 alpine，不用去猜日期。
+三条标签都会动：`latest` 与 `3.25` 在冒烟通过后被提升，`3.25.1` 这种版本标签每次重建都被覆盖（上游还是同一个 patch 时）。所以**标签只说明「这条线现在指向什么」，不承诺内容不变**；要固定某一份产物，只能用 digest，见下文「按 digest 固定拉取」。版本标签的好处是可读：`3.25.1` 一眼看出吃的是哪个 alpine，不用去猜日期。
 
 标签只有三种：版本标签 `<alpine 版本>`（如 `3.25.1`）、滚动 `<major.minor>`（如 `3.25`）、`latest`；版本标签还有 `-linux-amd64` / `-linux-arm64` 两个单平台形式。完整契约见 [镜像与标签](images-and-tags.md)。
 
@@ -108,7 +108,7 @@ CMD ["/usr/local/bin/app"]
 
 ## 按 digest 固定拉取
 
-标签会移动，digest 不会。要「锁定某次构建的产物」，**只能用 digest**——标签名里没有日期，同名标签每天会被覆盖。
+标签会移动，digest 不会。要「锁定某次构建的产物」，**只能用 digest**——标签名里没有日期，同名标签每次构建会被覆盖。
 
 取当前 `latest` 的 digest：
 
@@ -132,7 +132,7 @@ FROM docker.cnb.cool/dtapp/alpine@sha256:000000000000000000000000000000000000000
 
 - 所有标签都会移动，`3.25.1` 也不例外：上游没发新 patch 时，今天和明天的 `3.25.1` 指向两次不同的构建。digest 是唯一不动的坐标。
 - `imagetools inspect` 对 `latest` 给出的是多架构 index 的 digest，按它拉取时 docker 会挑当前平台对应的清单，这是正确用法；把它记下来，就是「今天这份」的凭据。
-- `3.25.1-linux-amd64` 这类单平台标签是各架构**原生构建**后直接推的（不用 QEMU，也不从 index 派生），与多架构 `<版本>` 里对应条目是同一份 digest，同样每天被覆盖；它只包含那一个平台的镜像，在 arm64 上直接拿它当基座并不合适。单平台标签只挂在版本标签上，没有 `latest-linux-amd64`。
+- `3.25.1-linux-amd64` 这类单平台标签是各架构**原生构建**后直接推的（不用 QEMU，也不从 index 派生），与多架构 `<版本>` 里对应条目是同一份 digest，同样每次构建被覆盖；它只包含那一个平台的镜像，在 arm64 上直接拿它当基座并不合适。单平台标签只挂在版本标签上，没有 `latest-linux-amd64`。
 - 想知道某个产物是基于哪一份 alpine 构建的，读镜像 label 里的 `org.opencontainers.image.base.digest`；commit 元数据里的 `base_digest` / `alpine_version` 是同一份信息的独立记录（见 [构建元数据](metadata-and-badges.md)）。
 
 ## 下一步读哪篇

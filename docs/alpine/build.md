@@ -70,7 +70,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 - 同一个 builder 内的 BuildKit 层缓存自动复用，这是本地反复构建同一条命令很快的原因。
 - 缓存键由「本层指令 + 上层内容 + build-arg」算出，所以 Dockerfile 的段落顺序直接决定复用率：换源、装包、写时区、清理压在同一层里，改包列表必然重建这一整层。
 - **CI 使用 registry 缓存，ref 按架构拆开**：两个架构各写自己的 `<镜像>:buildcache-amd64` / `<镜像>:buildcache-arm64`（`mode=min`）——两条 build pipeline 并行，共用一个 ref 会互相覆盖。构建前先 `imagetools inspect` 探测它是否存在，存在才加 `--cache-from`；第一次构建只写不读。
-- **缓存失效靠 APK 索引指纹，而不是日期**：脚本在基座容器里 `apk update`，对 `/var/cache/apk/APKINDEX.*` 求 `sha256`，作为 `--build-arg APK_INDEX_DIGEST` 传进来；Dockerfile 里 `echo "apk-index: ${APK_INDEX_DIGEST}"` 把它写进装包层的命令文本。索引不变 → 整层命中；任何包升级 → 整层重跑。因此「每天重建 = 刷新依赖」仍然成立，但没变化时不会白装一遍。
+- **缓存失效靠 APK 索引指纹，而不是日期**：脚本在基座容器里 `apk update`，对 `/var/cache/apk/APKINDEX.*` 求 `sha256`，作为 `--build-arg APK_INDEX_DIGEST` 传进来；Dockerfile 里 `echo "apk-index: ${APK_INDEX_DIGEST}"` 把它写进装包层的命令文本。索引不变 → 整层命中；任何包升级 → 整层重跑。因此「每次重建 = 刷新依赖」仍然成立，但没变化时不会白装一遍。
 - 解析失败时脚本自动把本次降级成 `CACHE=off`（`--no-cache` 全量重建），不会带着空键去读可能过期的缓存。手动回滚也用它：`CACHE=off`。
 - 带缓存的构建如果失败（个别 registry 不接受 buildx 缓存清单），脚本会去掉缓存重试一次，避免当天的构建白跑。
 - `--provenance` 与 `--sbom` 默认都开，会产生额外的 attestation 清单，这些清单不占层体积，但会混进 `imagetools inspect` 的输出。所以体积统计必须先定位到平台镜像清单再对 `layers` 求和，不能对 index 的各个条目直接相加——拿到手的会是「清单 JSON 自身」的一两 KB。CI 里显式传 `--provenance=mode=min --sbom=false`，把这类噪声压到最小。
@@ -86,7 +86,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
    各自的构建产物，多架构 <版本> 由 merge 把两份清单拼成一个 index。
    层缓存按架构拆开（buildcache-<arch>），否则两条并行 pipeline 会互相覆盖。
 2. 基座跟随上游：Dockerfile 的 ARG ALPINE_VERSION 默认 latest，定时任务
-   每天重建就能吃到新补丁甚至新小版本；具体版本由脚本解析成 3.25.1 这种
+   每次重建就能吃到新补丁甚至新小版本；具体版本由脚本解析成 3.25.1 这种
    确定值，写进标签与 OCI label。
 3. 标签就是 alpine 版本号（不加日期）：先推 <版本>，冒烟通过后才提升 latest / minor。
    冒烟失败时 latest / minor 不动，对外契约不受影响。
@@ -94,7 +94,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
    用 `sh build-alpine.sh` 跑会静默丢掉这两件事。
 5. registry 缓存按「上游是否真的变了」失效：装包层的缓存键里带 APK 索引
    指纹（apk update 后对 APKINDEX 求 sha256）。索引不变就命中；任何包升级
-   就重跑 apk add。每日 cron 仍然检查上游，但没变化时不再白装一遍。
+   就重跑 apk add。定时 cron 仍然检查上游，但没变化时不再白装一遍。
    CACHE=off 可退回全量重建。
 ```
 
@@ -130,7 +130,7 @@ BASE_DIGEST="$(docker buildx imagetools inspect "alpine:${ALPINE_REF}" --format 
 
 4. **标签与时间字段**：`STAMP="${ALPINE_REAL}"`，标签就是 `3.25.1`，**不带日期**。三个后果要记住：
 
-   - **同名标签每天覆盖**。上游还是 `3.25.1` 时，今天的 cron 会把 `3.25.1` 重新指到今天的构建结果；上游走到 `3.25.2`，就换成新的 `3.25.2`，`3.25.1` 停在最后一次基于它的构建上。好处是标签极其好记、和 alpine 版本一一对应；代价是**标签不承诺内容不变**，也不存在「某天那一份」的标签。
+   - **同名标签每次构建覆盖**。上游还是 `3.25.1` 时，今天的 cron 会把 `3.25.1` 重新指到今天的构建结果；上游走到 `3.25.2`，就换成新的 `3.25.2`，`3.25.1` 停在最后一次基于它的构建上。好处是标签极其好记、和 alpine 版本一一对应；代价是**标签不承诺内容不变**，也不存在「某天那一份」的标签。
    - **要指回「某一份」只能用 digest**。第 11 段把当次的 index digest 写进 `annotation.json` 的 `image_digest`，这是唯一的定位依据（下面「可追溯与可复现」一节展开）。
    - **`BUILD_DATE` 不是构建时间**。它取 `git log -1 --format=%cI`（最后一次提交时间，取不到回落 `1970-01-01T00:00:00Z`），进镜像 `LABEL` 的 `created`，为的是同一 commit 两次构建 config 一致。**真正记录「什么时候构建的」只有 `built_at`**（`date -u +%Y-%m-%dT%H:%M:%SZ`），它只写进 `annotation.json`、不进镜像。标签不再带日期之后，`built_at` 就是唯一的时间线索，每一次构建都必须写。
 
@@ -167,13 +167,13 @@ docker buildx build -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARC
 
 | 标签                   | 例子                 | 怎么来的                            | 覆盖语义             |
 |------------------------|----------------------|-------------------------------------|----------------------|
-| `${STAMP}-linux-amd64` | `3.25.1-linux-amd64` | amd64 pipeline 原生构建后 `--push`  | 每天重建覆盖同名标签 |
+| `${STAMP}-linux-amd64` | `3.25.1-linux-amd64` | amd64 pipeline 原生构建后 `--push`  | 每次重建覆盖同名标签 |
 | `${STAMP}-linux-arm64` | `3.25.1-linux-arm64` | arm64 pipeline 原生构建后 `--push`  | 同上                 |
 | `${STAMP}`             | `3.25.1`             | merge 把两份清单拼成 index 后 `PUT` | 同上                 |
 | `${MINOR}`             | `3.25`               | 冒烟通过后由 STAMP 提升             | 滚动，只前进不后退   |
 | `latest`               | `latest`             | 同上，最后提升                      | 滚动，只前进不后退   |
 
-标签名不带日期，是刻意的简化：alpine 的版本号就是产品的版本号，`docker pull …:3.25.1` 一眼能读懂，不用记「哪天构建的」。代价是**所有标签都会动**——`3.25.1` 每天被重新指向当次构建，`3.25` 与 `latest` 在冒烟通过后被提升。因此标签只回答「这条线现在指向什么」，不回答「某个历史产物是什么」；后者只能靠 digest，见下一节。
+标签名不带日期，是刻意的简化：alpine 的版本号就是产品的版本号，`docker pull …:3.25.1` 一眼能读懂，不用记「哪天构建的」。代价是**所有标签都会动**——`3.25.1` 每次被重新指向当次构建，`3.25` 与 `latest` 在冒烟通过后被提升。因此标签只回答「这条线现在指向什么」，不回答「某个历史产物是什么」；后者只能靠 digest，见下一节。
 
 `3.25` 与 `latest` 永远由 merge 阶段从版本标签**提升**（把清单原文 `PUT` 到新 tag），绝不自己重新构建——重建会得到新 digest，同一个版本号的几条标签立刻对不上。
 
@@ -188,7 +188,7 @@ docker buildx build -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARC
 | 5 | `curl`/`drill`/`git`/`nc`/`nslookup` 都可执行        | 预装工具齐全                 |
 | 6 | label `org.opencontainers.image.version` 等于 STAMP  | 版本标签写对了               |
 
-第 1 项是基座跟随 `latest` 之后新增的：既然基座每天都可能变，就必须确认「这次装的包确实来自我以为的那个 alpine 版本」，否则标签上的版本号就是假的。第 6 项在容器外单独用 `docker image inspect` 校验。
+第 1 项是基座跟随 `latest` 之后新增的：既然基座每次都可能变，就必须确认「这次装的包确实来自我以为的那个 alpine 版本」，否则标签上的版本号就是假的。第 6 项在容器外单独用 `docker image inspect` 校验。
 
 任一条不满足就打印失败项并 `exit 1`。这里要清楚失败时制品库处于什么状态：**两个版本标签（`-linux-amd64` / `-linux-arm64`）与合并出来的 `<版本>` 都已经推上去了，冒烟失败时它们指向的正是这份坏产物**（没有临时标签可以退回）；但 `3.25` 与 `latest` 不会被提升，仍然指向上一份通过验证的构建，所以按这两个标签拉取的下游不受影响。下次成功构建会用同名标签把版本标签覆盖回来。
 
@@ -206,7 +206,7 @@ docker buildx build -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARC
 
 ## 可追溯与可复现：标签不承诺稳定，digest 才是凭据
 
-基座默认跟随 `latest`，标签又都不带日期、每天重建会被覆盖，所以**标签本身不承诺稳定内容**：今天拉 `3.25.1` 和上周拉 `3.25.1`，可能是两次不同构建的结果。这不是缺陷，是取舍——换来的是「标签和 alpine 版本一一对应」和「每天自动吃到上游补丁」。
+基座默认跟随 `latest`，标签又都不带日期、每次重建会被覆盖，所以**标签本身不承诺稳定内容**：今天拉 `3.25.1` 和上周拉 `3.25.1`，可能是两次不同构建的结果。这不是缺陷，是取舍——换来的是「标签和 alpine 版本一一对应」和「每次自动吃到上游补丁」。
 
 于是两件事要分开看：
 
@@ -265,7 +265,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t <your-registry>/alpine:test --push .
 ```
 
-- 不要在 `dtapp/alpine` 上做实验性推送：所有标签都会动（版本标签每天被覆盖、`3.25`/`latest` 被提升），一次错推会直接影响所有按这些标签拉取的下游，而且同名标签覆盖掉旧 digest 后无法还原。真正需要实验时推 `<你的命名空间>` 下的独立仓库或自造的临时标签。
+- 不要在 `dtapp/alpine` 上做实验性推送：所有标签都会动（版本标签每次构建被覆盖、`3.25`/`latest` 被提升），一次错推会直接影响所有按这些标签拉取的下游，而且同名标签覆盖掉旧 digest 后无法还原。真正需要实验时推 `<你的命名空间>` 下的独立仓库或自造的临时标签。
 - 改完脚本用 `make format-shell`（`shfmt -w -i 2 -ci -bn -s -ln bash`）对齐格式，再用 `shellcheck -s sh <file>` 过一遍静态检查，并在 PR 描述里写清改了哪一步。
 
 ## 相关文档

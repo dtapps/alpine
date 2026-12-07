@@ -6,13 +6,13 @@
 
 ```text
 触发层
-  web_trigger（按钮）      crontab（每天 02:05）      tag_push        push / pull_request
+  web_trigger（按钮）      crontab（周一/三/五 02:05）      tag_push        push / pull_request
          │                        │                      │                    │
          ▼                        ▼                      ▼                    ▼
 流水线层（.cnb.yml include）
   build-firefox.yml       build-firefox.yml main   codewiki.yml       sca.yml / code-review.yml
   （web_trigger 事件）      （crontab 定时事件）                      knowledge-base.yml / ...
-                           （build-alpine.yml 每天 00:05 先产出基座）
+                           （build-alpine.yml 周一/三/五 00:05 先产出基座）
          │
          ▼
 构建层（build-firefox.sh，被 source 执行）
@@ -49,18 +49,18 @@
 
 ## 触发矩阵
 
-| 事件                           | 来源                  | 做什么                                                                                         | 配置                                                             |
-|--------------------------------|-----------------------|------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| `web_trigger_build_firefox`    | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                               | `web_trigger.yml` → `build-firefox.yml`                          |
-| `crontab: 5 2 * * *`           | 定时（Asia/Shanghai） | 同上，`version` 固定 `latest`                                                                  | `build-firefox.yml` 的 `main`                                    |
-| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * *`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                           |
-| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * *`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                         |
-| `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                                                                    | `codewiki.yml`                                                   |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                         | `web_trigger.yml` → `codewiki.yml`                               |
-| `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                                                       | `sca.yml`、`knowledge-base.yml`                                  |
-| `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验                                                                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml` |
-| `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁                                                   | `sca.yml`                                                        |
-| `issue.open` / `issue.comment` | Issue                 | 知识库同步                                                                                     | `knowledge-base.yml`                                             |
+| 事件                           | 来源                  | 做什么                                                                                             | 配置                                                             |
+|--------------------------------|-----------------------|----------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
+| `web_trigger_build_firefox`    | 页面按钮              | 两个架构原生构建、merge 合并清单后冒烟、按基座对齐提升、写元数据                                   | `web_trigger.yml` → `build-firefox.yml`                          |
+| `crontab: 5 2 * * 1,3,5`       | 定时（Asia/Shanghai） | 同上，`version` 固定 `latest`                                                                      | `build-firefox.yml` 的 `main`                                    |
+| `web_trigger_build_alpine`     | 页面按钮              | 另一条流水线：Alpine 基础镜像（`build-alpine.yml`，`crontab: 5 0 * * 1,3,5`），也是 Firefox 的基座 | `web_trigger.yml` → `build-alpine.yml`                           |
+| `web_trigger_build_chromium`   | 页面按钮              | 另一条浏览器流水线（`crontab: 5 1 * * 1,3,5`），与 Firefox 互不依赖                                | `web_trigger.yml` → `build-chromium.yml`                         |
+| `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                                                                        | `codewiki.yml`                                                   |
+| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                                                             | `web_trigger.yml` → `codewiki.yml`                               |
+| `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                                                           | `sca.yml`、`knowledge-base.yml`                                  |
+| `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验                                                                    | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml` |
+| `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁                                                       | `sca.yml`                                                        |
+| `issue.open` / `issue.comment` | Issue                 | 知识库同步                                                                                         | `knowledge-base.yml`                                             |
 
 手动按钮共四个：「打包 Alpine 镜像（多架构 amd64 + arm64）」「打包 Chromium 镜像（多架构 amd64 + arm64）」「打包 Firefox 镜像（多架构 amd64 + arm64）」与「生成 Code Wiki」，都要求 owner / master / developer 角色。
 
@@ -129,7 +129,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 
 装包层第一条命令是 `echo "apk-index: ${APK_INDEX_DIGEST}"`。CI 在基座容器里 `apk update` 后对 `APKINDEX` 求 `sha256`，作为 `--build-arg` 传进来：索引不变 → 整层命中；任何包升级 → 值变化 → `apk add` 重跑，上游补丁自然进来。改 Dockerfile 其它部分不会连带重装 firefox，因为击穿点只在这一层。这取代了旧的 `CACHE_BUST` 按天击穿：不再依赖日期，也不会在「上游没变」时白装整套图形栈。机制见[缓存实现](../cache-implementation.md)。
 
-构建流水线只有手动与定时两个入口，没有 PR 校验：改坏 Dockerfile 要等下一次手动触发或次日定时任务才会暴露。需要提前验证时，可以按 [README](README.md) 里的本地构建命令跑一次 amd64 构建加渲染冒烟（`firefox --version`、本地页面截图、`date +%Z` 为 `CST`）；本地不传 `FIREFOX_BASE_IMAGE`，基座是官方 `alpine`，不需要私有仓库。
+构建流水线只有手动与定时两个入口，没有 PR 校验：改坏 Dockerfile 要等下一次手动触发或下一次定时任务才会暴露。需要提前验证时，可以按 [README](README.md) 里的本地构建命令跑一次 amd64 构建加渲染冒烟（`firefox --version`、本地页面截图、`date +%Z` 为 `CST`）；本地不传 `FIREFOX_BASE_IMAGE`，基座是官方 `alpine`，不需要私有仓库。
 
 构建完成后脚本用 `docker buildx imagetools inspect` 取 manifest digest 与各平台镜像清单里的层体积，写成 `.cnb/annotation-firefox.json`，交由 `cnbcool/annotations` 插件写入 commit 元数据。细节见[构建元数据](metadata-and-badges.md)。
 
@@ -138,7 +138,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 - 每个成功构建把 `firefox_image_digest`、`firefox_image_digest_short`、`firefox_image_size`、`firefox_image_size_arm64`、`firefox_base_image`、`firefox_base_digest`、`firefox_apk_index_digest`、`firefox_apk_versions`、`firefox_cache`、`firefox_version`、`firefox_built_at` 写到**当前 commit** 的元数据上。
 - 因此「某个提交对应哪个镜像」可以反查：Commit 列表 → 元数据，或 `https://cnb.cool/dtapp/alpine/-/badge/annotation/commit/latest/{key}`。
 - 重跑同一提交会覆盖同名 key，只保留最后一次构建的结果；需要长期固定某个产物时，应按 digest 拉取。
-- 标签会移动（`latest` 每天 `02:05` 更新一次，取当天 `00:05` 产出的基座），digest 不会；这是下游选择「标签还是 digest」的根本区别。需要固定 Firefox 版本时更是只能按 digest——版本标签固定的是 Alpine 版本。
+- 标签会移动（`latest` 每周一、三、五 `02:05` 更新一次，取当天 `00:05` 产出的基座），digest 不会；这是下游选择「标签还是 digest」的根本区别。需要固定 Firefox 版本时更是只能按 digest——版本标签固定的是 Alpine 版本。
 
 ## 关键设计取舍
 
@@ -147,7 +147,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 | 多架构构建用一条流水线还是三条             | 三条（两个 build + 一个 merge）                                             | 每个架构在自己的原生 Runner 上跑，不用 QEMU；合并只是 index `PUT`，时序由 `cnb:await` + 死锁检测兜底                                                                                                    |
 | Firefox 的基座用官方 alpine 还是本仓库自建 | 本仓库的 Alpine 基础镜像（CI 按 digest 钉住）                               | 三个镜像的时区、APK 源、`curl`/`drill`/`git`/`nc` 工具链一次配好、两边一致；CI 按 `<仓库 slug>:<version>` 解析 digest，找不到就失败，不静默退回官方 alpine。本地构建仍用官方 `alpine`，避免依赖私有仓库 |
 | 是否保留单平台标签                         | 保留                                                                        | 让调用方按标签固定平台，不必自己处理多平台条目                                                                                                                                                          |
-| 定时任务是否也打版本标签                   | 打：`<alpine 版本>` 与单平台标签每次都推，`latest` / minor 按基座对齐提升   | 与 alpine 同一套契约；版本号来自基座解析结果，同名标签每天被覆盖是刻意的，要固定就按 digest 拉                                                                                                          |
+| 定时任务是否也打版本标签                   | 打：`<alpine 版本>` 与单平台标签每次都推，`latest` / minor 按基座对齐提升   | 与 alpine 同一套契约；版本号来自基座解析结果，同名标签每次构建被覆盖是刻意的，要固定就按 digest 拉                                                                                                      |
 | 元数据挂在 tag 还是 commit                 | commit                                                                      | 本仓库不发版、不打 tag，只能靠 commit 关联产物                                                                                                                                                          |
 | Dockerfile 放根目录还是 `.cnb/`            | `.cnb/docker/`                                                              | 与流水线配置放在一起，构建时用 `-f` 指定                                                                                                                                                                |
 | 变体是否继续由 CI 发布                     | 否：配方保留，标签不发                                                      | 主镜像保持中性：默认启动参数取决于使用方环境，写进主镜像等于替所有下游决定启动方式。需要时用 `WITH_CJK=1` / `WITH_GECKODRIVER=1` 自行派生，制品库只留一套 5 个标签                                      |

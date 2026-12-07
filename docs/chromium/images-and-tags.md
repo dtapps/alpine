@@ -29,7 +29,7 @@
 
 - Chromium 镜像 `FROM` 本仓库构建的 `alpine`（`dtapp/alpine:<alpine 版本>`），CI 按 digest 钉住；不是 Docker Hub 的官方 `alpine`。
 - Dockerfile 里的 `ARG CHROMIUM_BASE_IMAGE=alpine:${ALPINE_VERSION}` 只是**不依赖私有仓库的本地构建默认值**。CI 一定用 `--build-arg` 覆盖它；基座不存在时构建失败，不会静默退回官方镜像。
-- 「基于」不意味着共享标签或 digest：基座层在构建时被复制进 Chromium 镜像，两边各自独立发布。基座 `latest` 每天 `00:05` 刷新，Chromium `01:05` 才重建；如果 Chromium 流水线没跑，它里面的 Alpine 层就还是旧的那份。
+- 「基于」不意味着共享标签或 digest：基座层在构建时被复制进 Chromium 镜像，两边各自独立发布。基座 `latest` 每周一、三、五 `00:05` 刷新，Chromium `01:05` 才重建；如果 Chromium 流水线没跑，它里面的 Alpine 层就还是旧的那份。
 - 每次构建都会校验 OCI 标签 `org.opencontainers.image.base.name` 等于本次解析的基座引用、`org.opencontainers.image.version` 等于解析出的实际版本，校验不过直接失败。
 
 ## 变体与缓存标签

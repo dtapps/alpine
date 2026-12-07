@@ -4,7 +4,7 @@
 
 同目录的 [README.md](README.md) 是一页速查，本目录把里面点到为止的部分展开成可操作的分册。两者冲突时以代码为准（见「事实来源」），并顺手修掉过时的那一份。
 
-> **仓库合并说明**：Chromium 镜像与 Alpine 基础镜像、Firefox 镜像同仓库（`dtapp/alpine`）维护， 镜像地址是子路径 `docker.cnb.cool/dtapp/alpine/chromium`，并且 **Chromium 以本仓库构建的 Alpine 基础镜像为基座**（CI 按 digest 钉住，`latest` 由每天 CNB 北京 `00:05` / GitHub `00:05` UTC 的基座构建产出）。本目录文档从原独立的 `alpine-chromium` 仓库迁入，镜像地址、元数据键（`chromium_` 前缀）、脚本与流水线 文件名已同步。跨镜像重复的机制收在 [../common/](../common/)，本目录相关分册引用而不复述。Alpine 基础镜像与 Firefox 镜像的文档分别在 [../alpine/index.md](../alpine/index.md)、[../firefox/index.md](../firefox/index.md)。
+> **仓库合并说明**：Chromium 镜像与 Alpine 基础镜像、Firefox 镜像同仓库（`dtapp/alpine`）维护， 镜像地址是子路径 `docker.cnb.cool/dtapp/alpine/chromium`，并且 **Chromium 以本仓库构建的 Alpine 基础镜像为基座**（CI 按 digest 钉住，`latest` 由 CNB 每周一、三、五 北京 `00:05` / GitHub `00:05` UTC 的基座构建产出）。本目录文档从原独立的 `alpine-chromium` 仓库迁入，镜像地址、元数据键（`chromium_` 前缀）、脚本与流水线 文件名已同步。跨镜像重复的机制收在 [../common/](../common/)，本目录相关分册引用而不复述。Alpine 基础镜像与 Firefox 镜像的文档分别在 [../alpine/index.md](../alpine/index.md)、[../firefox/index.md](../firefox/index.md)。
 
 ## 从哪里开始
 

@@ -32,7 +32,7 @@ ENTRYPOINT ["/sbin/tini", "--", "firefox"]
 
 - 51 个直接依赖 + 传递依赖各有 CVE 与修复节奏，SCA 条目数比纯 alpine 多一个数量级；全量报告只作基线，**不为让报告变绿去排除路径**。
 - 本仓库不编译 Firefox，`firefox` 版本由所基于的 Alpine 分支仓库决定；`EXPECTED_FIREFOX_MAJOR` 可在主版本跃迁时让构建显式失败。
-- 每天 `02:05` 重建 `latest`；装包层按 APK 索引指纹失效，上游一推补丁，下一次重建重跑 `apk add` 即带上。
+- 每周一、三、五 `02:05` 重建 `latest`；装包层按 APK 索引指纹失效，上游一推补丁，下一次重建重跑 `apk add` 即带上。
 - `firefox` 位于 **community** 仓库，community 只维护到「下一个 stable 发布」，之后该分支的 firefox 就冻住了（3.20/3.21/3.22 分别停在 132/136/142，3.20 已 EOL）。长期停在老 Alpine 分支等于把浏览器 CVE 锁死——`version` 只能选 Alpine 分支，不能用来挑 Firefox 版本。
 
 钉在旧 digest 上的下游不会自动获得修复；要「既固定又跟进」，定期重钉 digest，而不是长期不重建。

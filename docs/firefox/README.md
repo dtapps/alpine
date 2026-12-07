@@ -8,7 +8,7 @@
 
 ## 镜像里有什么
 
-- 基座：本仓库的 Alpine 基础镜像 `docker.cnb.cool/dtapp/alpine:<Alpine 版本>`（CI 按 `version` 选基座标签、读出实际版本后再取该版本标签的 digest 构建；`latest` 由每天 `00:05` 的基座构建产出）。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建
+- 基座：本仓库的 Alpine 基础镜像 `docker.cnb.cool/dtapp/alpine:<Alpine 版本>`（CI 按 `version` 选基座标签、读出实际版本后再取该版本标签的 digest 构建；`latest` 由每周一、三、五 `00:05` 的基座构建产出）。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建
 - 继承自基座：`ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`jq`、`netcat-openbsd`、`tzdata`、`wget`；容器内可直接用 `curl` / `nc` / `drill` 探活、用 `git` 拉代码。仍不含 `bind-tools`（`dig`）、`vim`、`python` 与应用代码
 - APK 源：CNB 侧覆写为腾讯云的 `main` + `community`（`firefox` 在 community）；GitHub 侧沿用官方默认的 `main` + `community`，不换源
 - 浏览器主程序：`firefox`（Alpine 官方包，二进制位于 `/usr/bin/firefox`，入口就是真实可执行文件，没有额外的启动器脚本）
@@ -38,7 +38,7 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.firefox`；Firefox 不发布派生变�
 | 3.24     | `160.0-r0`       | 2026-11-16 | 277.0 MiB      |                             |
 | **3.25** | **`161.0.1-r0`** | 2026-12-03 | 265.4 MiB      | 当前默认（`latest` 跟随）   |
 
-要浏览器 CVE 修得掉，基础分支就得跟着走；定时任务每天传 `version=latest`，镜像跟着上游 Alpine 分支走，分支内冻住的 firefox 版本也随之更新到当前分支的最新。
+要浏览器 CVE 修得掉，基础分支就得跟着走；定时任务每次传 `version=latest`，镜像跟着上游 Alpine 分支走，分支内冻住的 firefox 版本也随之更新到当前分支的最新。
 
 ## 标签
 
@@ -138,7 +138,7 @@ USER firefox
 - 手动：仓库页面 → 流水线 → 点击「打包 Firefox 镜像（多架构 amd64 + arm64）」按钮。
   - `version`：留空（按 `latest` 处理），或填 `3.25` / `3.25.1` 这类已在本仓库基座 registry 存在的标签 —— 这是 **Alpine 版本**，不是 Firefox 版本；`3.25` 需要基座的 minor 标签，`3.25.1` 需要先以该版本构建过基座；
   - `expected_firefox_major`：留空 = 用 Dockerfile 的 `EXPECTED_FIREFOX_MAJOR`（当前为空，即不校验）；填 `161` = 显式确认上游主版本；填 `any` = 跳过断言。它只影响「版本不符就构建失败」这条断言，**不能指定安装某个旧版 Firefox**——firefox 包由 Alpine 分支的仓库决定，仓库里只保留当前版本。
-- 定时：CNB 每天 `02:05`（Asia/Shanghai）自动构建一次 `latest`；GitHub 侧为 UTC `02:05`（= 北京 `10:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。它排在基座构建（`00:05`）之后 2 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
+- 定时：CNB 每周一、三、五 `02:05`（Asia/Shanghai）自动构建一次 `latest`；GitHub 侧为 UTC `02:05`（= 北京 `10:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。它排在基座构建（`00:05`）之后 2 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
   - `version` = 空 → 基座取 `dtapp/alpine:latest`（00:05 产出，当前是 3.25 分支）；
   - `expected_firefox_major` = 空 → 不校验，跟随上游。定时任务因此不会因为上游换主版本变红；想主动盯版本，手动触发时填 `expected_firefox_major=<新主版本>`（或确认可用后填 `any`）。
 
@@ -146,7 +146,7 @@ USER firefox
 
 相关配置：
 
-- `.cnb/workflows/build-firefox.yml` —— 手动按钮与定时任务共用的流水线（事件名 `web_trigger_build_firefox` 与 `crontab: 5 2 * * *`）
+- `.cnb/workflows/build-firefox.yml` —— 手动按钮与定时任务共用的流水线（事件名 `web_trigger_build_firefox` 与 `crontab: 5 2 * * 1,3,5`）
 - `.cnb/web_trigger.yml` —— 按钮名称、权限与两个输入项（`version`、`expected_firefox_major`）
 - `.cnb.yml` —— `include` 列表
 - `.cnb/scripts/build-firefox.sh` —— 实际执行的构建与推送命令
@@ -247,7 +247,7 @@ Firefox 依赖较多，首次构建耗时明显长于纯 alpine 镜像；同一�
 - `.scanignore` —— 对所有扫描能力生效的排除清单（gitignore 语义，`!` 前缀为重新纳入）。当前只排除 `.cnb/bug.png`、`.cnb/hi.gif` 两个二进制资源，其余配置与脚本刻意不排除，以便发现「误把密钥写进 `env`」这类改动。
 - `.cnb/security/code_scan_config.yml` —— 通过 `ignoreFrom: .scanignore` 引用上述文件。
 
-Firefox 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯 alpine 镜像多，需要按上游 Alpine 的修复节奏跟进（本仓库每天定时重建 `latest` 即为此）。
+Firefox 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯 alpine 镜像多，需要按上游 Alpine 的修复节奏跟进（本仓库定时重建 `latest` 即为此）。
 
 ## 目录结构
 
@@ -278,7 +278,7 @@ Firefox 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯 
 
 ## 常见问题
 
-- 构建报「找不到基座 `…`」：基座标签不存在。先跑 build-alpine（`latest` 由每日 `00:05` 任务产出；填 `3.25` / `3.25.1` 时要以同一版本构建过基座），再重试。
+- 构建报「找不到基座 `…`」：基座标签不存在。先跑 build-alpine（`latest` 由每周一、三、五 `00:05` 任务产出；填 `3.25` / `3.25.1` 时要以同一版本构建过基座），再重试。
 - 构建报基础镜像拉取失败：`version` 只接受 `latest` 或 `3.25` / `3.25.1` 这类 Alpine 版本号，写成不存在的版本会在 `FROM` 阶段直接失败；填 Firefox 版本号会被脚本直接拒绝。也别退回老分支——3.20/3.21 的 firefox 已经冻在 132/136。
 - 构建报「firefox 主版本与 `EXPECTED_FIREFOX_MAJOR` 不符」：上游换大版本了，先跑一次无头渲染确认可用，再把断言值改成实际主版本（Dockerfile 默认空 = 不校验）；临时验证可以在按钮里填 `expected_firefox_major=<新主版本>` 或 `any` 覆盖断言。
 - 截图命令退出 0 但没有图片：确认路径可写（挂载到 `/work`）、页面 URL 可达，并用 `--profile` 指定独立目录。Firefox 不会像 Chromium 那样自动等虚拟时间，页面异步渲染时先确认内容已加载。

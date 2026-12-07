@@ -48,16 +48,16 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 | `web_trigger_build_alpine`                               | `.cnb/workflows/build-alpine.yml`                                       | 三条 pipeline 并行：原生 amd64 / arm64 各推 `<版本>-linux-<arch>` → merge 合成多架构 `<版本>` → 冒烟 → 提升 `latest` / `<minor>`      |
 | `web_trigger_build_chromium`                             | `.cnb/workflows/build-chromium.yml`                                     | 选本仓库基座标签并解析实际版本与 digest → 原生双架构构建 → merge 合成 → 冒烟 + OCI 校验 → 提升 minor / latest，推到 `<repo>/chromium` |
 | `web_trigger_build_firefox`                              | `.cnb/workflows/build-firefox.yml`                                      | 同上，推 `<repo>/firefox`；冒烟为 `firefox --version` + 本地页面截图                                                                  |
-| `'crontab: 5 0 * * *'`                                   | `.cnb/workflows/build-alpine.yml` 的 `main`                             | 同 Alpine 手动构建；定时任务不传 `version`，走 Dockerfile 默认的 `alpine:latest`                                                      |
-| `'crontab: 5 1 * * *'`                                   | `.cnb/workflows/build-chromium.yml` 的 `main`                           | 同 Chromium 手动构建；排在 `00:05` 基座之后 1 小时，取当天基座 `latest`                                                               |
-| `'crontab: 5 2 * * *'`                                   | `.cnb/workflows/build-firefox.yml` 的 `main`                            | 同 Firefox 手动构建；排在 `00:05` 基座之后 2 小时，与 Chromium 错峰                                                                   |
+| `'crontab: 5 0 * * 1,3,5'`                               | `.cnb/workflows/build-alpine.yml` 的 `main`                             | 同 Alpine 手动构建；每周一、三、五执行，定时任务不传 `version`，走 Dockerfile 默认的 `alpine:latest`                                  |
+| `'crontab: 5 1 * * 1,3,5'`                               | `.cnb/workflows/build-chromium.yml` 的 `main`                           | 同 Chromium 手动构建；排在 `00:05` 基座之后 1 小时，取当天基座 `latest`                                                               |
+| `'crontab: 5 2 * * 1,3,5'`                               | `.cnb/workflows/build-firefox.yml` 的 `main`                            | 同 Firefox 手动构建；排在 `00:05` 基座之后 2 小时，与 Chromium 错峰                                                                   |
 | `push`                                                   | `.cnb/workflows/{sca,knowledge-base}.yml`                               | SCA 报告、知识库索引；SCA 扫描结果会推企业微信 / 飞书 / 钉钉，见[扫描与评审结果的 IM 通知](#扫描与评审结果的-im-通知)                 |
 | `tag_push`                                               | `.cnb/workflows/knowledge-base.yml`                                     | 知识库索引                                                                                                                            |
 | `issue.open` / `close` / `reopen` / `update` / `comment` | `.cnb/workflows/knowledge-base.yml`                                     | 增量更新知识库（`knowledge:update`），让 Issue 的标题 / 正文 / 标签 / 评论同步进知识库，见下文[知识库](#知识库与-issue-同步)          |
 | `pull_request.target`                                    | `.cnb/workflows/{sca,code-review,cnb-sechook,code-security-config}.yml` | 增量扫描、PR 评论、敏感信息统计、配置校验，结果同样推 IM（同上）                                                                      |
 | `tag_push` / `web_trigger_codewiki`                      | `.cnb/workflows/codewiki.yml`                                           | Code Wiki                                                                                                                             |
 
-定时任务只在 `main` 顶层键下声明，所以只对默认分支生效；时间按 `Asia/Shanghai` 解释（cron 表达式里直接写北京时间）。定时任务与手动按钮写在同一份 `build-*.yml` 里，用单文件 YAML 锚点复用同一份 job 定义（CNB 的锚点不能跨 `include` 文件）。
+定时任务只在 `main` 顶层键下声明，所以只对默认分支生效；时间按 `Asia/Shanghai` 解释（cron 表达式里直接写北京时间）。CNB 侧为**每周一、三、五**（cron 的 day-of-week 字段写 `1,3,5`），GitHub 侧仍是每天，两边不再追求同一时刻。定时任务与手动按钮写在同一份 `build-*.yml` 里，用单文件 YAML 锚点复用同一份 job 定义（CNB 的锚点不能跨 `include` 文件）。
 
 每个构建事件实际起**三条并行 pipeline**（CNB 的 `runner.tags` 只能配在 pipeline 级，Stage / Job 不支持单独指定节点，所以原生双架构只能拆成三条）：
 
@@ -98,7 +98,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 每个镜像一条常驻 Issue（标题固定为 `[镜像] alpine 构建记录` / `[镜像] chromium 构建记录`），由构建流水线最后一个 stage 调用 `.cnb/scripts/announce-build.sh <alpine|chromium>` 维护；该 stage 带 `if` 条件，NPC 没开时整个 stage 不跑：
 
 - 每次成功构建更新正文里的「当前版本」：镜像、版本号、软件包清单、摘要、体积与最近构建时间（按 Asia/Shanghai 展示）；
-- 版本号或软件包版本有变化时追加一条评论，评论开头 @构建播报员（本仓库 `.cnb/settings.yml` 的 `npc.roles` 自定义角色，触发格式 `@dtapp/alpine(构建播报员)`），让它根据变更清单与 annotation 整理一份面向使用者的说明并作为评论发回；没有变化就不发，避免每天刷「无变化」；
+- 版本号或软件包版本有变化时追加一条评论，评论开头 @构建播报员（本仓库 `.cnb/settings.yml` 的 `npc.roles` 自定义角色，触发格式 `@dtapp/alpine(构建播报员)`），让它根据变更清单与 annotation 整理一份面向使用者的说明并作为评论发回；没有变化就不发，避免每次刷「无变化」；
 - 周一额外发一条周总结，每月 1 号额外发一条月总结（两者重合时合并成一条），总结「上一个星期 / 上一个月」的版本变化；基线是上一次同类总结评论顶部的 `<!-- build-summary-state:... -->` 标记，首次总结只记录当前版本建立基线，当天已发过则跳过，重跑幂等；
 - 总结与常规评论互不影响：版本没变的日子，周一 / 1 号照样发总结；
 - 上一次状态记在评论开头的 `<!-- build-announce-state:... -->` 标记里，重跑不会重复评论，也不需要额外的状态文件；
@@ -107,7 +107,7 @@ IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/firefox"  # Firefox 镜
 - 首次运行会自动创建 Issue 与 `构建记录` 标签（标签已存在时忽略创建报错）；
 - stage 用 `cnbcool/cnb-cli` 镜像的 `cnb` 命令，依赖 CNB 注入的 `CNB_TOKEN` / `CNB_REPO_SLUG`；设了 `allowFailure: true`，公告失败不会把已经成功的镜像构建标红。
 
-为什么每个镜像一条而不是每天一条：两条常驻 Issue 就能装下全部历史（评论按时间倒序），Issue 列表不会每天多出两条；版本没变的日子不发常规评论，只在周一 / 每月 1 号发总结。
+为什么每个镜像一条而不是每次构建一条：两条常驻 Issue 就能装下全部历史（评论按时间倒序），Issue 列表不会每天多出两条；版本没变的日子不发常规评论，只在周一 / 每月 1 号发总结。
 
 ## 扫描与评审结果的 IM 通知
 
@@ -142,16 +142,16 @@ SCA 扫描、代码评审、敏感信息扫描（sechook）三条流水线在跑
 
 ## 与 GitHub 侧的差异
 
-| 维度     | CNB                                                                     | GitHub Actions                                                                             |
-|----------|-------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
-| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`                       | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                                    |
-| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports）             | `secrets.GITHUB_TOKEN`（Actions 临时签发）                                                 |
-| builder  | `services: docker` 自带 buildx，每条 pipeline 只构建本机架构            | `docker/setup-buildx-action` 现装，amd64 / arm64 两个原生 Runner 并行                      |
-| arm64    | `cnb:arch:arm64:v8` 原生 Runner，不用 QEMU；merge pipeline 合并两份清单 | `ubuntu-26.04-arm` 原生 Runner，不用 QEMU；merge job 合并两个架构的清单                    |
-| 缓存     | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 pipeline 互相覆盖       | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 job 互相覆盖                               |
-| 定时任务 | `main` 下 `crontab`，北京时间 00:05 / 01:05 / 02:05                     | `on.schedule`，UTC 00:05 / 01:05 / 02:05（= 北京时间 08:05 / 09:05 / 10:05，**不同时刻**） |
-| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + artifact                                       |
-| 手动入口 | `web_trigger.yml` 按钮 + 输入项                                         | `workflow_dispatch` + inputs                                                               |
+| 维度     | CNB                                                                     | GitHub Actions                                                                                  |
+|----------|-------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| 地址来源 | `CNB_DOCKER_REGISTRY` + `CNB_REPO_SLUG_LOWERCASE`                       | `ghcr.io` + `GITHUB_REPOSITORY`（小写）                                                         |
+| 登录凭证 | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME`（组织密钥仓库 imports）             | `secrets.GITHUB_TOKEN`（Actions 临时签发）                                                      |
+| builder  | `services: docker` 自带 buildx，每条 pipeline 只构建本机架构            | `docker/setup-buildx-action` 现装，amd64 / arm64 两个原生 Runner 并行                           |
+| arm64    | `cnb:arch:arm64:v8` 原生 Runner，不用 QEMU；merge pipeline 合并两份清单 | `ubuntu-26.04-arm` 原生 Runner，不用 QEMU；merge job 合并两个架构的清单                         |
+| 缓存     | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 pipeline 互相覆盖       | 按架构拆成 `<镜像>:buildcache-<arch>`，避免并行 job 互相覆盖                                    |
+| 定时任务 | `main` 下 `crontab`，每周一、三、五北京时间 00:05 / 01:05 / 02:05       | `on.schedule`，每天 UTC 00:05 / 01:05 / 02:05（= 北京时间 08:05 / 09:05 / 10:05，**不同时刻**） |
+| 元数据   | `.cnb/annotation*.json` → commit annotation → 徽章                      | `.github/annotation*.json` → Step Summary + artifact                                            |
+| 手动入口 | `web_trigger.yml` 按钮 + 输入项                                         | `workflow_dispatch` + inputs                                                                    |
 
 标签契约两边一致（`<alpine 版本>` / `<major.minor>` / `latest` + `-linux-{arch}` 单架构标签），但各自构建、digest 不通用。
 

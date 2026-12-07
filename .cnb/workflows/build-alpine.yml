@@ -120,8 +120,8 @@
 '**':
   # 手动按钮：通过页面自定义按钮触发（web_trigger_build_alpine）。
   # 三条 pipeline 并行：原生 amd64 / arm64 各构建一个架构，merge 等两者完成后
-  # 合并成多架构 <alpine 版本> 并发布。基座默认 alpine:latest（每天跟上游），
-  # 脚本解析出实际版本后直接用它当标签（同名标签每天覆盖），latest / minor 在
+  # 合并成多架构 <alpine 版本> 并发布。基座默认 alpine:latest（每次跟上游），
+  # 脚本解析出实际版本后直接用它当标签（同名标签每次重建覆盖），latest / minor 在
   # 冒烟通过后按 digest 提升；要钉住某次产物请用元数据里记录的 digest。
   web_trigger_build_alpine:
     - *build_alpine_amd64
@@ -129,15 +129,15 @@
     - *build_alpine_merge
 
 main:
-  # 每天 00:05（Asia/Shanghai）执行，与手动按钮共用上面的 job 定义。
+  # 每周一、三、五的 00:05（Asia/Shanghai）执行，与手动按钮共用上面的 job 定义。
   # 定时任务没有按钮输入，version 传不了（想钉版本只能手动触发），等价于留空：
-  # 基座用 Dockerfile 默认的 alpine:latest（每天跟上游），构建脚本把实际版本解析出来
+  # 基座用 Dockerfile 默认的 alpine:latest（每次跟上游），构建脚本把实际版本解析出来
   # （如 3.25.1），直接推 <实际版本>-linux-<arch>，merge 合成 <实际版本>，冒烟通过后
-  # 才把 latest / minor 提升到该 digest；同名标签每天被覆盖，回查某天的产物要靠
+  # 才把 latest / minor 提升到该 digest；同名标签每次重建被覆盖，回查某次的产物要靠
   # annotation 里记录的 digest。
   # 这些标签同时是 01:05 Chromium / 02:05 Firefox 流水线的基座，latest 提升失败时
   # 下游会自动使用上一份基座，直到下一次冒烟通过。
-  'crontab: 5 0 * * *':
+  'crontab: 5 0 * * 1,3,5':
     - *build_alpine_amd64
     - *build_alpine_arm64
     - *build_alpine_merge

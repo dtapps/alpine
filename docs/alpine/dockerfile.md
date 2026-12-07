@@ -26,7 +26,7 @@ ARG ALPINE_VERSION=latest
 FROM alpine:${ALPINE_VERSION}
 ```
 
-- 默认值就是 `latest`，意思很直接：**基座跟随上游 latest-stable，定时任务每天重建就能吃到新补丁、甚至新小版本**。这是一个刻意的选择，不是偷懒——基础镜像的价值有一半在「别人不用自己盯上游」。
+- 默认值就是 `latest`，意思很直接：**基座跟随上游 latest-stable，定时任务每次重建就能吃到新补丁、甚至新小版本**。这是一个刻意的选择，不是偷懒——基础镜像的价值有一半在「别人不用自己盯上游」。
 - 声明在 `FROM` **之前**，才能被 `FROM` 行引用。写在 `FROM` 之后就只能给 `RUN` 用，改不了基础镜像。
 - 用 ARG 而不是把版本直接写进 `FROM`，是为了让「换基础版本」变成一次构建参数，而不是一次代码改动：默认跟随，需要时钉住，两种用法共用同一行。
 
@@ -39,7 +39,7 @@ FROM alpine:${ALPINE_VERSION}
 | `3.25.1`                    | 钉住某个 patch，基座内容不再自动变化  | 需要稳定基线       |
 | `3.25.1@sha256:<64 位 hex>` | 位级复现，内容由 digest 决定          | 审计、事故复盘     |
 
-默认跟随上游的代价是「基座会漂」，所以**可追溯与可复现不能靠 Dockerfile 里的版本号，得靠下游三样东西**：①commit 元数据里的 `image_digest`（按 digest 拉取，这是唯一能指回某一份产物的手段）；②镜像 label 里的 `org.opencontainers.image.base.digest`；③commit 元数据里的 `alpine_version` / `base_digest` / `built_at`。它们合起来能回答「那一次构建用的是哪份 alpine、发生在什么时候」，比在文件里写死一个版本号更准确——写死只保证「没升级」，不保证「拉到的还是同一份」。注意标签名虽然就是版本号（如 `3.25.1`），但**每天重建会覆盖同名标签**，所以标签不是复现凭据，见 [镜像与标签](images-and-tags.md)。
+默认跟随上游的代价是「基座会漂」，所以**可追溯与可复现不能靠 Dockerfile 里的版本号，得靠下游三样东西**：①commit 元数据里的 `image_digest`（按 digest 拉取，这是唯一能指回某一份产物的手段）；②镜像 label 里的 `org.opencontainers.image.base.digest`；③commit 元数据里的 `alpine_version` / `base_digest` / `built_at`。它们合起来能回答「那一次构建用的是哪份 alpine、发生在什么时候」，比在文件里写死一个版本号更准确——写死只保证「没升级」，不保证「拉到的还是同一份」。注意标签名虽然就是版本号（如 `3.25.1`），但**每次重建会覆盖同名标签**，所以标签不是复现凭据，见 [镜像与标签](images-and-tags.md)。
 
 要临时钉住时不必改文件，传参即可：
 
@@ -62,7 +62,7 @@ ARG APK_INDEX_DIGEST=0
 
 - `FROM` 之前声明的 `ARG` 在构建阶段不可见，必须重新声明一次才能拿来填 `LABEL` 或进装包层。这是 Dockerfile 的既有语义，容易漏。
 - 五个元数据参数都有安全的默认值：本地随手构建不会因为缺少参数而报错，`dev` / `unknown` / 纪元时间一眼能看出「不是流水线产物」。
-- `BASE_DIGEST` 是**当次 `alpine:latest` 的 index digest**，由构建脚本 `imagetools inspect` 解析后传进来。它存在的理由只有一个：`latest` 每天都在动，光有 `base.name="alpine:latest"` 说明不了「这次到底用了哪一份」，加上 digest 才能事后精确指回。本地手搓构建时它会停在 `unknown`，不影响构建。
+- `BASE_DIGEST` 是**当次 `alpine:latest` 的 index digest**，由构建脚本 `imagetools inspect` 解析后传进来。它存在的理由只有一个：`latest` 每次构建都在动，光有 `base.name="alpine:latest"` 说明不了「这次到底用了哪一份」，加上 digest 才能事后精确指回。本地手搓构建时它会停在 `unknown`，不影响构建。
 - `APK_INDEX_DIGEST` 是**装包层的缓存击穿点**：构建脚本先在基座容器里 `apk update`，再对 `/var/cache/apk/APKINDEX.*` 求 `sha256` 传进来。它通过 `echo` 进 `RUN` 的命令文本，索引不变时缓存命中，任何包升级都会让这一层重跑。本地不传时默认 `0`，行为与改造前一致。
 - `BUILD_DATE` 语义是**源码时间**，不是「构建时刻」：默认值取 `1970-01-01T00:00:00Z`，CI 里显式传 `git log -1 --format=%cI`（最后一次提交时间）。这样「同一份源码 + 同样的参数」得到同样的镜像 config，`docker image inspect` 的 `created` 字段与 `org.opencontainers.image.created` 标签才可比对；写 `$(date)` 会让每次构建的 config digest 都不同，可复现性当场失效。构建那一刻的时间只写进 `.cnb/annotation.json` 的 `built_at`，**不进镜像**——进镜像就等于把「构建机器上什么时候跑的」烧进产物，而这个信息对镜像使用者没有意义，对可复现性却是致命的。
 

@@ -8,7 +8,7 @@
 
 ## 镜像里有什么
 
-- 基座：本仓库的 Alpine 基础镜像 `docker.cnb.cool/dtapp/alpine:<Alpine 版本>`（CI 按 `version` 选基座标签、读出实际版本后再取该版本标签的 digest 构建；`latest` 由每天 `00:05` 的基座构建产出）。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建
+- 基座：本仓库的 Alpine 基础镜像 `docker.cnb.cool/dtapp/alpine:<Alpine 版本>`（CI 按 `version` 选基座标签、读出实际版本后再取该版本标签的 digest 构建；`latest` 由每周一、三、五 `00:05` 的基座构建产出）。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建
 - 继承自基座：`ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`jq`、`netcat-openbsd`、`tzdata`、`wget`；容器内可直接用 `curl` / `nc` / `drill` 探活、用 `git` 拉代码。仍不含 `bind-tools`（`dig`）、`vim`、`python` 与应用代码
 - APK 源：CNB 侧覆写为腾讯云的 `main` + `community`（`chromium` 在 community）；GitHub 侧沿用官方默认的 `main` + `community`，不换源
 - 浏览器主程序：`chromium`（Alpine 官方包，二进制位于 `/usr/bin/chromium`）
@@ -35,7 +35,7 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.chromium`；`-headless` 只是本地�
 | 3.23     | `149.0.7827.53`     | 2026-06                                | 2027-11                                     |
 | **3.24** | **`155.0.8059.84`** | 2026-10                                | 2028-06（当前唯一 main + community 双支持） |
 
-要浏览器 CVE 修得掉，基础分支就得跟着走；定时任务每天传 `version=latest`，镜像跟着上游 Alpine 分支走，分支内冻住的 chromium 版本也随之更新到当前分支的最新。
+要浏览器 CVE 修得掉，基础分支就得跟着走；定时任务每次传 `version=latest`，镜像跟着上游 Alpine 分支走，分支内冻住的 chromium 版本也随之更新到当前分支的最新。
 
 ## 标签
 
@@ -140,7 +140,7 @@ USER chrome
 - 手动：仓库页面 → 流水线 → 点击「打包 Chromium 镜像（多架构 amd64 + arm64）」按钮。
   - `version`：留空（按 `latest` 处理），或填 `3.24` / `3.24.3` 这类已在本仓库基座 registry 存在的标签 —— 这是 **Alpine 版本**，不是 Chromium 版本；`3.24` 需要基座的 minor 标签，`3.24.3` 需要先以该版本构建过基座；
   - `expected_chromium_major`：留空 = 用 Dockerfile 的 `EXPECTED_CHROMIUM_MAJOR`（当前为空，即不校验）；填 `156` = 显式确认上游换了主版本；填 `any` = 跳过断言。它只影响「版本不符就构建失败」这条断言，**不能指定安装某个旧版 Chromium**——chromium 包由 Alpine 分支的仓库决定，仓库里只保留当前版本。
-- 定时：CNB 每天 `01:05`（Asia/Shanghai）自动构建一次 `latest`；GitHub 侧为 UTC `01:05`（= 北京 `09:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。它排在基座构建（`00:05`）之后 1 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
+- 定时：CNB 每周一、三、五 `01:05`（Asia/Shanghai）自动构建一次 `latest`；GitHub 侧为 UTC `01:05`（= 北京 `09:05`），cron 按 UTC 书写，见 [CI 与定时](ci-pipeline.md)。它排在基座构建（`00:05`）之后 1 小时，基座取 `dtapp/alpine:latest`；**定时任务没有按钮输入，两个输入都传不了**，等价于：
   - `version` = 空 → 基座取 `dtapp/alpine:latest`（00:05 产出，当前是 3.24 分支）；
   - `expected_chromium_major` = 空 → 不校验，跟随上游。定时任务因此不会因为上游换主版本变红；想主动盯版本，手动触发时填 `expected_chromium_major=<新主版本>`（或确认可用后填 `any`）。
 
@@ -247,7 +247,7 @@ YAML 的格式化规则在 `.yamlfmt`（缩进 2 空格、保留空行、引号�
 - `.scanignore` —— 对所有扫描能力生效的排除清单（gitignore 语义，`!` 前缀为重新纳入）。当前只排除 `.cnb/bug.png`、`.cnb/hi.gif` 两个二进制资源，其余配置与脚本刻意不排除，以便发现「误把密钥写进 `env`」这类改动。
 - `.cnb/security/code_scan_config.yml` —— 通过 `ignoreFrom: .scanignore` 引用上述文件。
 
-Chromium 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯 alpine 镜像多，需要按上游 Alpine 的修复节奏跟进（本仓库每天定时重建 `latest` 即为此）。
+Chromium 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯 alpine 镜像多，需要按上游 Alpine 的修复节奏跟进（本仓库定时重建 `latest` 即为此）。
 
 ## 目录结构
 
@@ -279,7 +279,7 @@ Chromium 体积大、依赖多，漏洞扫描结果里系统包的 CVE 会比纯
 
 ## 常见问题
 
-- 构建报「找不到基座 `…`」：基座标签不存在。先跑 build-alpine（`latest` 由每日 `00:05` 任务产出；填 `3.24` / `3.24.3` 时要以同一版本构建过基座），再重试。
+- 构建报「找不到基座 `…`」：基座标签不存在。先跑 build-alpine（`latest` 由每周一、三、五 `00:05` 任务产出；填 `3.24` / `3.24.3` 时要以同一版本构建过基座），再重试。
 - 构建报基础镜像拉取失败：`version` 只接受 `latest` 或 `3.24` / `3.24.3` 这类 Alpine 版本号，写成不存在的版本会在 `FROM` 阶段直接失败；填 Chromium 版本号会被脚本直接拒绝。也别退回老分支——3.20/3.21 的 chromium 已经冻在 131/136。
 - 构建报「chromium 主版本与 `EXPECTED_CHROMIUM_MAJOR` 不符」：上游换大版本了，先跑一次无头渲染确认可用，再把断言值改成实际主版本（Dockerfile 默认空 = 不校验）；临时验证可以在按钮里填 `expected_chromium_major=<新主版本>` 或 `any` 覆盖断言。
 - 启动报 `No usable sandbox!` / `Running as root without --no-sandbox is not supported`：容器内以 root 运行，必须加 `--no-sandbox`（或自行准备非 root 用户与 seccomp 配置）。

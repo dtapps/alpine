@@ -4,12 +4,12 @@
 
 ## 入口
 
-| 入口        | 事件                                 | 位置                                 |
-|-------------|--------------------------------------|--------------------------------------|
-| 手动按钮    | `web_trigger_build_alpine`           | `.cnb/workflows/build-alpine.yml`    |
-| 定时任务    | `'crontab: 5 0 * * *'`（北京 00:05） | 同上，挂在 `main` 下                 |
-| GitHub 手动 | `workflow_dispatch`                  | `.github/workflows/build-alpine.yml` |
-| GitHub 定时 | `cron: '5 0 * * *'`（UTC 00:05）     | 同上                                 |
+| 入口        | 事件                                                | 位置                                 |
+|-------------|-----------------------------------------------------|--------------------------------------|
+| 手动按钮    | `web_trigger_build_alpine`                          | `.cnb/workflows/build-alpine.yml`    |
+| 定时任务    | `'crontab: 5 0 * * 1,3,5'`（周一/三/五 北京 00:05） | 同上，挂在 `main` 下                 |
+| GitHub 手动 | `workflow_dispatch`                                 | `.github/workflows/build-alpine.yml` |
+| GitHub 定时 | `cron: '5 0 * * *'`（每天 UTC 00:05）               | 同上                                 |
 
 定时任务没有按钮输入，`version` 传不了，等价于留空：走 Dockerfile 默认的 `alpine:latest`。
 

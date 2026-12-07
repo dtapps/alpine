@@ -6,7 +6,7 @@
 
 ```text
 触发层
-  web_trigger（按钮）      crontab（每天 00:05）      tag_push        push / pull_request
+  web_trigger（按钮）      crontab（周一/三/五 00:05）      tag_push        push / pull_request
          │                        │                      │                    │
          ▼                        ▼                      ▼                    ▼
 流水线层（.cnb.yml include）
@@ -17,7 +17,7 @@
 构建层（build-alpine.sh，被 source 执行；同一事件并行起三条 pipeline）
   version 白名单校验 → 解析基座版本与 digest → docker login --password-stdin → buildx 自检
     ├─ build-alpine-amd64（cnb:arch:amd64，STAGE=build ARCH=amd64）
-    │    └─ 原生构建 linux/amd64 → 推 3.25.1-linux-amd64（同名标签每天被覆盖）
+    │    └─ 原生构建 linux/amd64 → 推 3.25.1-linux-amd64（同名标签每次构建被覆盖）
     ├─ build-alpine-arm64（cnb:arch:arm64:v8，STAGE=build ARCH=arm64）
     │    └─ 原生构建 linux/arm64 → 推 3.25.1-linux-arm64
     └─ build-alpine-merge（cnb:arch:amd64，STAGE=merge）
@@ -28,7 +28,7 @@
          │
          ▼
 产物层
-  docker.cnb.cool/dtapp/alpine（制品库：版本标签每天覆盖，minor / latest 前移；历史只靠 digest）
+  docker.cnb.cool/dtapp/alpine（制品库：版本标签每次构建覆盖，minor / latest 前移；历史只靠 digest）
          │
          ▼
 元数据层
@@ -47,16 +47,16 @@
 
 ## 触发矩阵
 
-| 事件                           | 来源                  | 做什么                                                   | 配置                                                                        |
-|--------------------------------|-----------------------|----------------------------------------------------------|-----------------------------------------------------------------------------|
-| `web_trigger_build_alpine`     | 页面按钮              | 两个架构原生构建、merge 合并清单、冒烟后提升、写元数据   | `web_trigger.yml` → `build-alpine.yml`                                      |
-| `crontab: 5 0 * * *`           | 定时（Asia/Shanghai） | 同上；不传 `version`，跟随 `alpine:latest`（每天跟上游） | `build-alpine.yml` 的 `main`                                                |
-| `tag_push`                     | `git push --tags`     | 生成 Code Wiki 并入库知识库                              | `codewiki.yml`                                                              |
-| `web_trigger_codewiki`         | 页面按钮              | 同 Code Wiki，手动入口                                   | `web_trigger.yml` → `codewiki.yml`                                          |
-| `push`                         | 分支推送              | SCA 全量扫描、知识库构建                                 | `sca.yml`、`knowledge-base.yml`                                             |
-| `pull_request`                 | PR                    | AI 评审、安全统计、扫描配置校验、SCA 增量                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml`、`sca.yml` |
-| `pull_request.target`          | PR 指向目标分支       | SCA 增量扫描并按 `failOnSeverity: high` 门禁             | `sca.yml`                                                                   |
-| `issue.open` / `issue.comment` | Issue                 | 知识库同步                                               | `knowledge-base.yml`                                                        |
+| 事件                           | 来源                              | 做什么                                                   | 配置                                                                        |
+|--------------------------------|-----------------------------------|----------------------------------------------------------|-----------------------------------------------------------------------------|
+| `web_trigger_build_alpine`     | 页面按钮                          | 两个架构原生构建、merge 合并清单、冒烟后提升、写元数据   | `web_trigger.yml` → `build-alpine.yml`                                      |
+| `crontab: 5 0 * * 1,3,5`       | 定时（周一/三/五，Asia/Shanghai） | 同上；不传 `version`，跟随 `alpine:latest`（每次跟上游） | `build-alpine.yml` 的 `main`                                                |
+| `tag_push`                     | `git push --tags`                 | 生成 Code Wiki 并入库知识库                              | `codewiki.yml`                                                              |
+| `web_trigger_codewiki`         | 页面按钮                          | 同 Code Wiki，手动入口                                   | `web_trigger.yml` → `codewiki.yml`                                          |
+| `push`                         | 分支推送                          | SCA 全量扫描、知识库构建                                 | `sca.yml`、`knowledge-base.yml`                                             |
+| `pull_request`                 | PR                                | AI 评审、安全统计、扫描配置校验、SCA 增量                | `code-review.yml`、`cnb-sechook.yml`、`code-security-config.yml`、`sca.yml` |
+| `pull_request.target`          | PR 指向目标分支                   | SCA 增量扫描并按 `failOnSeverity: high` 门禁             | `sca.yml`                                                                   |
+| `issue.open` / `issue.comment` | Issue                             | 知识库同步                                               | `knowledge-base.yml`                                                        |
 
 手动按钮共四个：「打包 Alpine 镜像」「打包 Chromium 镜像」「打包 Firefox 镜像」与「生成 Code Wiki」，都要求 owner / master / developer 角色。本篇只展开 Alpine 这一条，浏览器镜像的链路见 [Chromium](../chromium/architecture.md)、[Firefox](../firefox/architecture.md)。
 
@@ -105,7 +105,7 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 - 每个成功构建把 `image_digest`、`image_digest_short`、`image_version`、`alpine_version`、`base_image`、`base_digest`、`apk_index_digest`、`cache`、`image_size`、`image_size_arm64`、`built_at`、`source_date` 写到**当前 commit** 的元数据上（共 12 个 key）。`built_at` 是本次运行时刻，`source_date` 是提交时间（同时作为镜像的 OCI `created`），所以「什么时候跑的」靠前者，「对应哪次提交」靠后者；`apk_index_digest` / `cache` 用来判断这次是命中缓存还是走了全量重建。
 - 因此「某个提交对应哪个镜像」可以反查：Commit 列表 → 元数据，或 `https://cnb.cool/dtapp/alpine/-/badge/annotation/commit/latest/{key}`。
 - 重跑同一提交会覆盖同名 key，只保留最后一次构建的结果；需要长期固定某个产物时，只能按 `image_digest` 以 digest 形式拉取，并自行留档。
-- 标签不带日期：`<版本>`（如 `3.25.1`）每天被同名覆盖，`<minor>` 与 `latest` 每次成功构建前移。所以四个标签都是「当前」的视角，没有一个是历史；历史只能靠元数据里的 `image_digest`（外加 `built_at`、`alpine_version`、`base_digest`）追溯。
+- 标签不带日期：`<版本>`（如 `3.25.1`）每次构建都被同名覆盖，`<minor>` 与 `latest` 每次成功构建前移。所以四个标签都是「当前」的视角，没有一个是历史；历史只能靠元数据里的 `image_digest`（外加 `built_at`、`alpine_version`、`base_digest`）追溯。
 
 ## 关键设计取舍
 
@@ -113,11 +113,11 @@ Dockerfile 放在 `.cnb/docker/` 而不是根目录，是为了让 `.cnb/` 自�
 |---------------------------------|--------------------------------------|----------------------------------------------------------------------------|
 | 多架构构建用一条流水线还是三条  | 三条（两个 build + 一个 merge）      | 每个架构在原生 Runner 上各建一次，不用 QEMU；合并只是 index PUT            |
 | 单平台标签怎么来                | 各架构原生构建时直接推               | 单平台标签就是该架构的产物，多架构 `<版本>` 由 merge 拼两份清单            |
-| 标签是覆盖还是留档              | 全部是当前视角的标签，不留档         | 版本标签每天覆盖、minor/latest 前移；历史交给元数据 digest，语义最直白     |
+| 标签是覆盖还是留档              | 全部是当前视角的标签，不留档         | 版本标签每次构建覆盖、minor/latest 前移；历史交给元数据 digest，语义最直白 |
 | 移动标签什么时候提升            | 冒烟测试通过之后                     | 坏产物最多落在版本标签上，按 `latest`/`<minor>` 拉的下游不受影响           |
-| 定时任务是否跟随上游 `latest`   | 是，默认 `ARG ALPINE_VERSION=latest` | 用户要的就是每天自动吃上游补丁；可追溯性改由解析版本 + `base_digest` 承担  |
+| 定时任务是否跟随上游 `latest`   | 是，默认 `ARG ALPINE_VERSION=latest` | 用户要的就是自动吃上游补丁；可追溯性改由解析版本 + `base_digest` 承担      |
 | 是否启用 registry 缓存          | 启用，按 APK 索引指纹失效            | 索引不变则命中，省掉重复装包；任何包升级索引就变，装包层重跑，补丁照样进来 |
-| 补丁怎么进镜像                  | 每天解析索引 + `FROM latest`         | 上游没变就命中缓存，有变化就重装；包级补丁与新 patch 最迟次日都进来        |
+| 补丁怎么进镜像                  | 每次解析索引 + `FROM latest`         | 上游没变就命中缓存，有变化就重装；包级补丁与新 patch 最迟下一次构建进来    |
 | 是否带完整 provenance / SBOM    | `mode=min` + `sbom=false`            | index 形状只由平台清单决定，体积统计口径稳定；SBOM 走 SCA 报告             |
 | 元数据挂在 tag 还是 commit      | commit                               | 本仓库不发版、不打 tag，只能靠 commit 关联产物                             |
 | Dockerfile 放根目录还是 `.cnb/` | `.cnb/docker/`                       | 与流水线配置放在一起，构建时用 `-f` 指定                                   |

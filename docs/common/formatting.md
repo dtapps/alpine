@@ -64,7 +64,7 @@ formatter:
 | `retain_line_breaks`        | true   | 多个连续空行收敛为一个            |
 | `retain_line_breaks_single` | true   | 单个空行原样保留                  |
 
-流水线里到处是 `'crontab: 5 2 * * *':` 这类必须带引号的键（含「冒号加空格」），统一单引号后 diff 里不会出现引号风格抖动。
+流水线里到处是 `'crontab: 5 2 * * 1,3,5':` 这类必须带引号的键（含「冒号加空格」），统一单引号后 diff 里不会出现引号风格抖动。
 
 ## shfmt 参数
 

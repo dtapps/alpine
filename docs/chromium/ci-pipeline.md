@@ -4,12 +4,12 @@
 
 ## 入口
 
-| 入口        | 事件                                 | 位置                                   |
-|-------------|--------------------------------------|----------------------------------------|
-| 手动按钮    | `web_trigger_build_chromium`         | `.cnb/workflows/build-chromium.yml`    |
-| 定时任务    | `'crontab: 5 1 * * *'`（北京 01:05） | 同上，挂在 `main` 下                   |
-| GitHub 手动 | `workflow_dispatch`                  | `.github/workflows/build-chromium.yml` |
-| GitHub 定时 | `cron: '5 1 * * *'`（UTC 01:05）     | 同上                                   |
+| 入口        | 事件                                                | 位置                                   |
+|-------------|-----------------------------------------------------|----------------------------------------|
+| 手动按钮    | `web_trigger_build_chromium`                        | `.cnb/workflows/build-chromium.yml`    |
+| 定时任务    | `'crontab: 5 1 * * 1,3,5'`（周一/三/五 北京 01:05） | 同上，挂在 `main` 下                   |
+| GitHub 手动 | `workflow_dispatch`                                 | `.github/workflows/build-chromium.yml` |
+| GitHub 定时 | `cron: '5 1 * * *'`（UTC 01:05）                    | 同上                                   |
 
 定时任务恒取基座 `latest`；两条浏览器流水线互不依赖，只共同依赖基座。
 

@@ -61,7 +61,7 @@ docker build -f .cnb/docker/Dockerfile.chromium \
   -t alpine-chromium:local .
 ```
 
-基座 API 注意：`latest` 由每天 `00:05`（Asia/Shanghai）的 build-alpine 任务刷新；填具体版本（`3.24.3`）前，基座仓库里必须已有同名标签，否则脚本在解析 digest 时就会失败，不会悄悄退回官方 `alpine`。
+基座 API 注意：`latest` 由每周一、三、五 `00:05`（Asia/Shanghai）的 build-alpine 任务刷新；填具体版本（`3.24.3`）前，基座仓库里必须已有同名标签，否则脚本在解析 digest 时就会失败，不会悄悄退回官方 `alpine`。
 
 可选派生（CI 不发布）：
 
@@ -139,7 +139,7 @@ docker buildx build --platform "linux/${ARCH}" \
 基座引用是 `FROM` 的一部分，所以「基座换了」和「Dockerfile 改了」一样会命中不了旧缓存：
 
 - **同一轮构建**：脚本先解析基座 digest 再传给 `CHROMIUM_BASE_IMAGE`，一次构建只有一个基座，层缓存正常复用。
-- **跨轮次**：基座 `latest` 每天被 build-alpine 覆盖，digest 一变，`FROM` 这层及其下游自动失效——不需要额外击穿手段，这层「基座更新 → Chromium 重建」是由 digest 自然传导的。`APK_INDEX_DIGEST` 只解决「基座没变、上游 chromium 包出了补丁」这一种情况。
+- **跨轮次**：基座 `latest` 每次被 build-alpine 覆盖，digest 一变，`FROM` 这层及其下游自动失效——不需要额外击穿手段，这层「基座更新 → Chromium 重建」是由 digest 自然传导的。`APK_INDEX_DIGEST` 只解决「基座没变、上游 chromium 包出了补丁」这一种情况。
 - **不要把基座写成浮动 tag**：CI 里传的是 `@sha256:…` 形式，保证同一次构建里解析到的基座和标签里记录的 `base.digest` 是同一个东西。
 
 ## CI 构建脚本逐段
@@ -176,19 +176,19 @@ merge 里还有两道门闸：冒烟测试通过后，才提升 `<major.minor>` 
 
 ## 构建失败怎么定位
 
-| 现象                                                | 常见原因                                             | 处置                                                                                      |
-|-----------------------------------------------------|------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| `❌ version 只接受…`                                | 填了 Chromium 版本号或非法字符                       | 填 `latest`、`3.24`、`3.24.3` 这类 Alpine 版本号                                          |
-| `❌ 找不到基座 <仓库 slug>:<version>`               | 基座仓库里没有同名标签                               | 先跑 build-alpine 产出该标签（`latest` 由每日 `00:05` 任务刷新），或改用已存在的版本      |
-| `FROM` 阶段失败                                     | `CHROMIUM_BASE_IMAGE` 指向的基座拉不到               | 本地核对 `CHROMIUM_BASE_IMAGE`；CI 里检查上一条的基座解析是否通过                         |
-| `❌ chromium 主版本与 EXPECTED_CHROMIUM_MAJOR 不符` | 上游在该分支升了 Chromium 主版本                     | 跑一次渲染冒烟确认无回归，更新 Dockerfile 默认值；临时可传 `any`                          |
-| `docker login` 返回 401                             | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME` 未注入           | 检查 `imports` 是否成功、环境仓库是否可读                                                 |
-| buildx 自检失败或 bootstrap 超时                    | 误建了 `docker-container` builder                    | 去掉自建 builder，直接用平台内置的                                                        |
-| `apk add` 卡住或超时                                | 某个源当前不可用                                     | 按 [APK 源与网络](mirrors.md) 在宿主机探活源地址                                          |
-| 构建耗时远超预期                                    | 缓存未命中，或换了 `ALPINE_VERSION`                  | 首次或换基座后慢属正常；查 annotation 里的 `chromium_cache` / `chromium_apk_index_digest` |
-| 单平台标签报 `digest 取不到`                        | 该架构的单架构清单还没推成功，或 `--provenance` 没关 | 手工 `imagetools inspect` 复核该架构清单                                                  |
-| 元数据 `chromium_image_digest` 为 `unknown`         | `imagetools inspect` 没取到 digest                   | 先确认推送成功，再手工跑一次 `imagetools inspect`                                         |
-| 本地 `-headless` 构建失败                           | `BASE_IMAGE` 拉不到（基础镜像还没构建/拉取）         | 先构建中性镜像，或把 `BASE_IMAGE` 指向已发布的 chromium 标签                              |
+| 现象                                                | 常见原因                                             | 处置                                                                                           |
+|-----------------------------------------------------|------------------------------------------------------|------------------------------------------------------------------------------------------------|
+| `❌ version 只接受…`                                | 填了 Chromium 版本号或非法字符                       | 填 `latest`、`3.24`、`3.24.3` 这类 Alpine 版本号                                               |
+| `❌ 找不到基座 <仓库 slug>:<version>`               | 基座仓库里没有同名标签                               | 先跑 build-alpine 产出该标签（`latest` 由每周一、三、五 `00:05` 任务刷新），或改用已存在的版本 |
+| `FROM` 阶段失败                                     | `CHROMIUM_BASE_IMAGE` 指向的基座拉不到               | 本地核对 `CHROMIUM_BASE_IMAGE`；CI 里检查上一条的基座解析是否通过                              |
+| `❌ chromium 主版本与 EXPECTED_CHROMIUM_MAJOR 不符` | 上游在该分支升了 Chromium 主版本                     | 跑一次渲染冒烟确认无回归，更新 Dockerfile 默认值；临时可传 `any`                               |
+| `docker login` 返回 401                             | `CNB_TOKEN` / `CNB_TOKEN_USER_NAME` 未注入           | 检查 `imports` 是否成功、环境仓库是否可读                                                      |
+| buildx 自检失败或 bootstrap 超时                    | 误建了 `docker-container` builder                    | 去掉自建 builder，直接用平台内置的                                                             |
+| `apk add` 卡住或超时                                | 某个源当前不可用                                     | 按 [APK 源与网络](mirrors.md) 在宿主机探活源地址                                               |
+| 构建耗时远超预期                                    | 缓存未命中，或换了 `ALPINE_VERSION`                  | 首次或换基座后慢属正常；查 annotation 里的 `chromium_cache` / `chromium_apk_index_digest`      |
+| 单平台标签报 `digest 取不到`                        | 该架构的单架构清单还没推成功，或 `--provenance` 没关 | 手工 `imagetools inspect` 复核该架构清单                                                       |
+| 元数据 `chromium_image_digest` 为 `unknown`         | `imagetools inspect` 没取到 digest                   | 先确认推送成功，再手工跑一次 `imagetools inspect`                                              |
+| 本地 `-headless` 构建失败                           | `BASE_IMAGE` 拉不到（基础镜像还没构建/拉取）         | 先构建中性镜像，或把 `BASE_IMAGE` 指向已发布的 chromium 标签                                   |
 
 定位手法：
 

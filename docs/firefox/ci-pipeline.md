@@ -4,12 +4,12 @@
 
 ## 入口
 
-| 入口        | 事件                                 | 位置                                  |
-|-------------|--------------------------------------|---------------------------------------|
-| 手动按钮    | `web_trigger_build_firefox`          | `.cnb/workflows/build-firefox.yml`    |
-| 定时任务    | `'crontab: 5 2 * * *'`（北京 02:05） | 同上，挂在 `main` 下                  |
-| GitHub 手动 | `workflow_dispatch`                  | `.github/workflows/build-firefox.yml` |
-| GitHub 定时 | `cron: '5 2 * * *'`（UTC 02:05）     | 同上                                  |
+| 入口        | 事件                                                | 位置                                  |
+|-------------|-----------------------------------------------------|---------------------------------------|
+| 手动按钮    | `web_trigger_build_firefox`                         | `.cnb/workflows/build-firefox.yml`    |
+| 定时任务    | `'crontab: 5 2 * * 1,3,5'`（周一/三/五 北京 02:05） | 同上，挂在 `main` 下                  |
+| GitHub 手动 | `workflow_dispatch`                                 | `.github/workflows/build-firefox.yml` |
+| GitHub 定时 | `cron: '5 2 * * *'`（UTC 02:05）                    | 同上                                  |
 
 定时任务恒取基座 `latest`；Chromium 与 Firefox 两条流水线互不依赖，只共同依赖基座。
 
