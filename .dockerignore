@@ -22,3 +22,10 @@ LICENSE
 .cnb/annotation*.json
 .github/annotation*.json
 Makefile
+
+# 同步
+/scripts/ci/delete-release.sh
+/scripts/ci/describe-artifact.sh
+/scripts/ci/render-ci-notice.sh
+/scripts/ci/goreleaser-config.sh
+/scripts/ci/generate-sha256sums.sh
