@@ -9,7 +9,7 @@
 ## 镜像里有什么
 
 - 基座：本仓库的 Alpine 基础镜像 `docker.cnb.cool/dtapp/alpine:<Alpine 版本>`（CI 按 `version` 选基座标签、读出实际版本后再取该版本标签的 digest 构建；`latest` 由每周一、三、五 `00:05` 的基座构建产出）。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建
-- 继承自基座：`ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`jq`、`netcat-openbsd`、`tzdata`、`wget`；容器内可直接用 `curl` / `nc` / `drill` 探活、用 `git` 拉代码。仍不含 `bind-tools`（`dig`）、`vim`、`python` 与应用代码
+- 继承自基座：`ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`gzip`、`jq`、`netcat-openbsd`、`tar`、`tzdata`、`unzip`、`wget`、`zip`；容器内可直接用 `curl` / `nc` / `drill` 探活、用 `git` 拉代码、用 `tar` / `gzip` / `zip` / `unzip` 打包解包。仍不含 `bind-tools`（`dig`）、`vim`、`python` 与应用代码
 - APK 源：CNB 侧覆写为腾讯云的 `main` + `community`（`firefox` 在 community）；GitHub 侧沿用官方默认的 `main` + `community`，不换源
 - 浏览器主程序：`firefox`（Alpine 官方包，二进制位于 `/usr/bin/firefox`，入口就是真实可执行文件，没有额外的启动器脚本）
 - Firefox 运行所需图形/渲染依赖：`glib`、`pango`、`gdk-pixbuf`、`gtk+3.0`、`nss`、`freetype`、`harfbuzz`、`libstdc++`、`fontconfig`、`ffmpeg-libavcodec` 等 —— 这些由 `firefox` 的 `so:` 依赖**自动带入**，不需要显式声明

@@ -20,7 +20,7 @@
 
 **怎么区分这三个镜像**
 
-- **定位不同**：Alpine 是「进容器就能 `apk add` / `curl` / `drill` / `git` / `nc` 的调试基座」，几十 MB；Chromium 与 Firefox 是「容器里跑无头浏览器」的运行环境，数百 MB，并继承前者的工具与配置。
+- **定位不同**：Alpine 是「进容器就能 `apk add` / `curl` / `drill` / `git` / `nc` / `tar` / `zip` 的调试基座」，几十 MB；Chromium 与 Firefox 是「容器里跑无头浏览器」的运行环境，数百 MB，并继承前者的工具与配置。
 - **依赖关系**：两个浏览器镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `<仓库 slug>:<alpine 版本>` 解析 digest 钉住），不基于 Docker Hub 的官方 `alpine`；Dockerfile 的默认基座仍是官方 `alpine:${ALPINE_VERSION}`，只服务不依赖私有仓库的本地构建。`-headless` 不是发布变体，需要时用两个平台各自的 `Dockerfile.headless` 基于已发布镜像自行派生。
 - **发布有先后**：两个平台各自按 `00:05 / 01:05 / 02:05` 起跑，但时区不同——CNB 按 Asia/Shanghai（北京 00:05 / 01:05 / 02:05），GitHub cron 只认 UTC（UTC 00:05 / 01:05 / 02:05 = 北京时间 08:05 / 09:05 / 10:05），两平台**不是同一时刻**。两侧都保证 Alpine 先产基座，Chromium 与 Firefox 各晚一小时、彼此错峰。基座标签缺失时浏览器构建直接失败，两个平台各自等待自己的基座，digest 互不通用。
 - **标签同构**：两个平台、三个镜像都用同一套 5 标签契约：`<alpine 版本>` / `<major.minor>` / `latest` / `<版本>-linux-{amd64,arm64}`；Chromium 与 Firefox 分别挂在子路径 `/chromium`、`/firefox` 下，命名空间独立。`latest` 与 minor 只在基座同名标签已对齐时提升。详见各自的 `images-and-tags.md`。

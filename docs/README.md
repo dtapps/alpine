@@ -12,15 +12,15 @@
 
 ## 先选镜像
 
-| 你要做的事                                  | 看这里                                                                                                          |
-|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
-| 容器里要 `curl` / `dig` / `nc` 这类排障工具 | [Alpine 基础镜像](alpine/README.md)                                                                             |
-| 容器里要跑无头浏览器（截图、PDF、E2E）      | [Chromium 镜像](chromium/README.md) 或 [Firefox 镜像](firefox/README.md)                                        |
-| 两个都要                                    | 直接用浏览器镜像：它们已叠在本仓库的 Alpine 基座上，继承 `curl` / `nc` / `drill` / `git`；缺 `dig` 等再派生一层 |
+| 你要做的事                                  | 看这里                                                                                                                          |
+|---------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|
+| 容器里要 `curl` / `dig` / `nc` 这类排障工具 | [Alpine 基础镜像](alpine/README.md)                                                                                             |
+| 容器里要跑无头浏览器（截图、PDF、E2E）      | [Chromium 镜像](chromium/README.md) 或 [Firefox 镜像](firefox/README.md)                                                        |
+| 两个都要                                    | 直接用浏览器镜像：它们已叠在本仓库的 Alpine 基座上，继承 `curl` / `nc` / `drill` / `git` / `tar` / `zip`；缺 `dig` 等再派生一层 |
 
 ## 三个镜像的关系
 
-- **有依赖**：Chromium 与 Firefox 镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `<仓库 slug>:<alpine 版本>` 解析实际版本与 digest 钉住），因此自动继承基座的时区、APK 源与 `curl` / `nc` / `drill` / `git`。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建。`-headless` 只是本地派生配方，CI 不发布。
+- **有依赖**：Chromium 与 Firefox 镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 `<仓库 slug>:<alpine 版本>` 解析实际版本与 digest 钉住），因此自动继承基座的时区、APK 源与 `curl` / `nc` / `drill` / `git` / `tar` / `zip`。Dockerfile 的默认基座是官方 `alpine:${ALPINE_VERSION}`，只用于不依赖私有仓库的本地构建。`-headless` 只是本地派生配方，CI 不发布。
 - **发布有先后**：三条流水线、三条定时任务，CNB 上 Alpine `00:05`（北京）先产基座，Chromium `01:05`、Firefox `02:05` 再消费；GitHub 上 cron 只认 UTC，同为 `00:05 / 01:05 / 02:05` UTC。基座标签不存在时浏览器构建直接失败。
 - **标签同构**：三个镜像都用 `<alpine 版本>` / `<major.minor>` / `latest` / `<版本>-linux-{amd64,arm64}` 这 5 个标签；Chromium 与 Firefox 分别在子路径 `dtapp/alpine/chromium`、`dtapp/alpine/firefox`，命名空间独立。
 - **共用部分**：根目录的 [CONTRIBUTING.md](../CONTRIBUTING.md)、[SECURITY.md](../SECURITY.md)、`Makefile` 与 `.cnb/workflows/` 里与构建无关的扫描/评审流水线。

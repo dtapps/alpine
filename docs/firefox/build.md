@@ -29,7 +29,7 @@ docker run --rm --shm-size=1g alpine-firefox:local sh -c '
 
 - 构建上下文是仓库根目录（命令最后的 `.`），Dockerfile 在 `.cnb/docker/`，所以必须 `-f` 指定。
 - `ALPINE_VERSION` 是 **Alpine 版本**，不是 Firefox 版本。CI 里 `version` 入参只用来选基座标签（`latest` / `3.25` / `3.25.1` → `docker.cnb.cool/dtapp/alpine:<同名>`），随后 `ALPINE_VERSION` 被覆盖成从基座容器读出的实际版本；本地不传 `FIREFOX_BASE_IMAGE` 时则落到官方 `alpine:<ALPINE_VERSION>`。Firefox 装哪个版本由该 Alpine 分支的软件包仓库决定。
-- `curl` / `nc` / `drill` / `git` 继承自基座，容器内可直接用；`dig`（`bind-tools`）、`vim`、`python` 仍然不装。
+- `curl` / `nc` / `drill` / `git` / `tar` / `zip` 继承自基座，容器内可直接用；`dig`（`bind-tools`）、`vim`、`python` 仍然不装。
 - `--shm-size=1g` 是容器 `/dev/shm` 只有 64MB 时的标准应对；Firefox 没有 Chromium 的 `--disable-dev-shm-usage`，也没有 `--no-sandbox`。
 
 ## 构建参数

@@ -4,15 +4,15 @@
 
 ## 镜像里有什么
 
-| 项目     | 值                                                                                               |
-|----------|--------------------------------------------------------------------------------------------------|
-| 镜像地址 | `docker.cnb.cool/dtapp/alpine`                                                                   |
-| 基础     | 官方 `alpine:latest`（跟随上游 latest-stable，构建时解析成具体版本）                             |
-| 平台     | linux/amd64、linux/arm64（各架构原生构建出单平台标签，再合成多架构 index）                       |
-| 预装     | `ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`jq`、`netcat-openbsd`、`tzdata`、`wget` |
-| 时区     | `Asia/Shanghai`（`/etc/localtime`、`/etc/timezone`、`TZ` 三者配套）                              |
-| 用户     | root，未创建非 root 用户（生产镜像由下游自行降权）                                               |
-| 入口     | 无 `ENTRYPOINT` / `CMD` / `HEALTHCHECK`，由下游镜像自己声明                                      |
+| 项目     | 值                                                                                                                              |
+|----------|---------------------------------------------------------------------------------------------------------------------------------|
+| 镜像地址 | `docker.cnb.cool/dtapp/alpine`                                                                                                  |
+| 基础     | 官方 `alpine:latest`（跟随上游 latest-stable，构建时解析成具体版本）                                                            |
+| 平台     | linux/amd64、linux/arm64（各架构原生构建出单平台标签，再合成多架构 index）                                                      |
+| 预装     | `ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`gzip`、`jq`、`netcat-openbsd`、`tar`、`tzdata`、`unzip`、`wget`、`zip` |
+| 时区     | `Asia/Shanghai`（`/etc/localtime`、`/etc/timezone`、`TZ` 三者配套）                                                             |
+| 用户     | root，未创建非 root 用户（生产镜像由下游自行降权）                                                                              |
+| 入口     | 无 `ENTRYPOINT` / `CMD` / `HEALTHCHECK`，由下游镜像自己声明                                                                     |
 
 基座默认跟随上游 `latest`，所以同一个标签隔几周再拉，里面的 alpine 版本可能已经从 `3.25.1` 变成 `3.25.2`——这是有意的，定时任务（CNB 每周一、三、五，GitHub 每天）重建就是为了把上游补丁吃进来。「这一份到底是哪个版本」不会丢：版本标签名就是具体版本号（如 `3.25.1`），镜像 label 里还记着当时基座的 digest，commit 元数据里也有一份 `image_digest`。
 

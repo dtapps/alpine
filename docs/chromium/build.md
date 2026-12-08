@@ -24,7 +24,7 @@ docker run --rm --shm-size=1g alpine-chromium:local \
 
 - 构建上下文是仓库根目录（命令最后的 `.`），Dockerfile 在 `.cnb/docker/`，所以必须 `-f` 指定。
 - `ALPINE_VERSION` 是 **Alpine 版本**，不是 Chromium 版本。CI 里 `version` 入参只用来选基座标签（`latest` / `3.24` / `3.24.3` → `docker.cnb.cool/dtapp/alpine:<同名>`），随后 `ALPINE_VERSION` 被覆盖成从基座容器读出的实际版本；本地不传 `CHROMIUM_BASE_IMAGE` 时则落到官方 `alpine:<ALPINE_VERSION>`。Chromium 装哪个版本由该 Alpine 分支的软件包仓库决定。
-- `curl` / `nc` / `drill` / `git` 继承自基座，容器内可直接用；`dig`（`bind-tools`）、`vim`、`python` 仍然不装。
+- `curl` / `nc` / `drill` / `git` / `tar` / `zip` 继承自基座，容器内可直接用；`dig`（`bind-tools`）、`vim`、`python` 仍然不装。
 - `--no-sandbox` 是**运行时**参数（镜像内默认 root）；`--shm-size=1g` 与 `--disable-dev-shm-usage` 是容器 `/dev/shm` 只有 64MB 时的标准应对，两者一起带最省心。
 
 ## 构建参数

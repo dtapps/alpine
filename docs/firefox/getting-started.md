@@ -23,7 +23,7 @@
 
 三点先说清楚，避免后面踩坑：
 
-- **排障工具跟随基座**：基座装了 `curl`、`drill`（`dig` 的轻量替代）、`git`、`netcat-openbsd`（`nc`），Firefox 镜像继承下来；仍然没有 `bind-tools`（真正的 `dig`/`nslookup`）、`vim`、`python`、任何应用代码。它是「能跑无头 Firefox 的基座」，不是排障工具箱；抓包、复杂探测请在宿主机侧做，或基于本镜像派生一层再加。
+- **排障工具跟随基座**：基座装了 `curl`、`drill`（`dig` 的轻量替代）、`git`、`netcat-openbsd`（`nc`）、`tar` / `gzip` / `zip` / `unzip`，Firefox 镜像继承下来；仍然没有 `bind-tools`（真正的 `dig`/`nslookup`）、`vim`、`python`、任何应用代码。它是「能跑无头 Firefox 的基座」，不是排障工具箱；抓包、复杂探测请在宿主机侧做，或基于本镜像派生一层再加。
 - **体积比纯 alpine 大一个数量级属于预期**：Firefox 本体加 GTK 图形栈就是这个量级，不是构建出错。
 - **镜像不内置启动参数**：是否加 `--headless`、用哪个 profile、要不要禁用内容沙箱，都由你在运行时决定。需要「不带参数就按固定方式跑」时，自己写一份很短的 Dockerfile `FROM` 本镜像，把默认参数写进 `ENV` 并用 `tini` 当 PID 1。理由见 [Dockerfile 解析](dockerfile.md)。
 

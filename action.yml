@@ -7,7 +7,7 @@
 #     uses: ./
 #
 #   三个镜像，由 image 输入选择（镜像由本仓库 CI 产出并推送）：
-#     alpine    → 根镜像：Alpine 基础镜像（apk / curl / drill / git / jq / nc / wget）
+#     alpine    → 根镜像：Alpine 基础镜像（apk / curl / drill / git / gzip / jq / nc / tar / unzip / wget / zip）
 #     chromium  → 子路径 /chromium：Alpine + Chromium 无头浏览器
 #     firefox   → 子路径 /firefox：Alpine + Firefox 无头浏览器
 #

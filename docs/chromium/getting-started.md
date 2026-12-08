@@ -23,7 +23,7 @@
 
 三点先说清楚，避免后面踩坑：
 
-- **排障工具跟随基座**：基座装了 `curl`、`drill`（`dig` 的轻量替代）、`git`、`netcat-openbsd`（`nc`），Chromium 镜像继承下来；仍然没有 `bind-tools`（真正的 `dig`/`nslookup`）、`vim`、`python`、任何应用代码。它是「能跑无头 Chromium 的基座」，不是排障工具箱；抓包、复杂探测请在宿主机侧做，或基于本镜像派生一层再加。
+- **排障工具跟随基座**：基座装了 `curl`、`drill`（`dig` 的轻量替代）、`git`、`netcat-openbsd`（`nc`）、`tar` / `gzip` / `zip` / `unzip`，Chromium 镜像继承下来；仍然没有 `bind-tools`（真正的 `dig`/`nslookup`）、`vim`、`python`、任何应用代码。它是「能跑无头 Chromium 的基座」，不是排障工具箱；抓包、复杂探测请在宿主机侧做，或基于本镜像派生一层再加。
 - **体积比纯 alpine 大一个数量级属于预期**：Chromium 本体加 GTK 图形栈就是这个量级，不是构建出错。
 - **镜像不内置启动参数**：无头参数由你在运行时用环境变量 `CHROMIUM_USER_FLAGS` 追加。想开箱即用就用 `.cnb/docker/Dockerfile.headless` 自行派生一个镜像，把默认值写进 `ENV`。理由见 [Dockerfile 解析](dockerfile.md)。
 
