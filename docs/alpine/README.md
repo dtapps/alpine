@@ -22,7 +22,7 @@ Alpine 镜像的完整文档在 [`index.md`](index.md)：快速上手、Dockerfi
 
 - 基础镜像：`alpine:latest`。基座刻意跟随上游最新稳定版，定时任务每次重建就自动带上新补丁甚至新小版本；具体是哪个版本由流水线解析后写进标签与元数据（如 `3.25.1`），所以「跟随最新」与「事后可追溯」可以同时成立（追溯靠元数据里的 digest，不靠标签留档）
 - APK 源：CNB 侧把基座源的主机名替换为腾讯云（保留 `main` + `community` 两行）；GitHub 侧不换源，沿用官方默认的 `main` + `community`
-- 预装工具：`ca-certificates`（HTTPS 校验）、`coreutils`（GNU 版 `timeout`、`sort -V` 等 busybox 不具备的语义）、`curl`（调接口）、`drill`（`dig` 的轻量替代，做 DNS 排查）、`git`（克隆代码）、`gzip`（GNU gzip，替换 busybox 精简版）、`jq`（JSON 解析/格式化）、`netcat-openbsd`（`nc -zv host port` 探端口）、`tar`（GNU tar，替换 busybox 精简版）、`tzdata`、`unzip`（Info-ZIP 解压 `.zip`）、`wget`（单文件下载）、`zip`（Info-ZIP 压缩 `.zip`）
+- 预装工具：`ca-certificates`（HTTPS 校验）、`coreutils`（GNU 版 `timeout`、`sort -V`、`sha256sum` 等 busybox 不具备的语义）、`curl`（调接口）、`drill`（`dig` 的轻量替代，做 DNS 排查）、`git`（克隆代码）、`gzip`（GNU gzip，替换 busybox 精简版）、`jq`（JSON 解析/格式化）、`netcat-openbsd`（`nc -zv host port` 探端口）、`openssl`（`openssl` 命令行，TLS/摘要计算）、`perl-utils`（提供 `shasum` 等 Perl 工具）、`tar`（GNU tar，替换 busybox 精简版）、`tzdata`、`unzip`（Info-ZIP 解压 `.zip`）、`wget`（单文件下载）、`zip`（Info-ZIP 压缩 `.zip`）
 - 时区与本地化：`ENV TZ=Asia/Shanghai`、`LANG`/`LC_ALL=C.UTF-8`，同时落盘 `/etc/localtime` 与 `/etc/timezone`。 只设 `TZ` 不够，musl 的时区解析仍依赖 `tzdata` 提供的 zoneinfo
 - 单层 `RUN` 完成「换源（仅 CNB）→ 装包 → 写时区 → 清缓存」：清理必须与安装同层，跨层 `rm` 只产生 whiteout， 旧层数据照样随镜像分发
 - 九个 OCI 标签：`source`、`url`（本镜像所在的 CNB 仓库）、`revision`、`created`、`version`、`description`、 `licenses`、`base.name`、`base.digest`。注意 `base.name` 按 OCI 规范指**基座镜像**（`alpine:latest`）， 本镜像自己的存放位置是 `source`/`url`，不是 Docker Hub
@@ -50,7 +50,7 @@ Dockerfile 位于 `.cnb/docker/Dockerfile.alpine`。
 - **同名标签每次构建被覆盖是刻意的**：alpine 的版本号就是产品的版本号，再叠日期只会让下游不知道该固定哪一个。代价是「昨天那份」没有标签可指，要固定某一次构建只能按 digest 拉取
 - `3.25.1-linux-*` 同样每次构建被覆盖，它只解决「只认单平台标签的工具」，不承担留档职责
 - `-linux-*` 是各自架构**原生构建**出来的真产物（amd64 在 `cnb:arch:amd64`、arm64 在 `cnb:arch:arm64:v8`，不用 QEMU）；`3.25.1` 由 merge 把这两份清单拼成一个 index（CNB 制品库不支持 `imagetools create`，所以直接调 Registry API `PUT`，不复制层 blob）；`latest` 与 `3.25` 再把清单原文 `PUT` 到新 tag，digest 完全相同，不存在「同名标签内容差一点」的可能
-- `latest` 与 `3.25` 只在冒烟测试通过后提升。六项断言覆盖：`/etc/alpine-release` 前缀等于解析出的版本、`/etc/timezone` 为 `Asia/Shanghai`、`date +%z` 为 `+0800`、`/etc/apk/repositories` 恰好 2 行、`curl`/`drill`/`git`/`nc`/`nslookup` 五个命令可执行、OCI 标签 `version` 等于本次版本标签名。任一项失败脚本 `exit 1`，`3.25` 与 `latest` 停在原地（版本标签此时已指向那份坏产物，但按这两个标签拉的人不受影响）
+- `latest` 与 `3.25` 只在冒烟测试通过后提升。六项断言覆盖：`/etc/alpine-release` 前缀等于解析出的版本、`/etc/timezone` 为 `Asia/Shanghai`、`date +%z` 为 `+0800`、`/etc/apk/repositories` 恰好 2 行、`curl`/`drill`/`git`/`nc`/`nslookup`/`openssl`/`sha256sum`/`shasum` 八个命令可执行、OCI 标签 `version` 等于本次版本标签名。任一项失败脚本 `exit 1`，`3.25` 与 `latest` 停在原地（版本标签此时已指向那份坏产物，但按这两个标签拉的人不受影响）
 - `latest` 与 `3.25` 是「最近一次成功构建」的指针，会被覆盖；要锁死某个产物只能按 digest 拉取，细节见 [镜像与标签](images-and-tags.md)
 
 ### 标签名怎么拆

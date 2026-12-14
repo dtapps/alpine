@@ -584,7 +584,7 @@ done
 info "合并完成 ${IMAGE}:${STAMP} ← ${INDEX_DIGEST}"
 
 # ---------- 9. 冒烟测试（amd64，只跑一次） ----------
-# 六项断言：基座版本、时区、源配置（腾讯云 main + community 两行）、五个命令可用性、OCI 版本标签。
+# 六项断言：基座版本、时区、源配置（腾讯云 main + community 两行）、八个命令可用性、OCI 版本标签。
 # 先显式 pull：buildx --push 只把镜像推进制品库，本地没有；让 `docker run` 隐式
 # 拉取会把「Unable to find image ... / Pulling fs layer」写进要断言的输出里。
 docker pull --platform linux/amd64 "${IMAGE}:${STAMP}" \
@@ -597,7 +597,7 @@ if ! smoke_output="$(docker run --rm --platform linux/amd64 \
     [ "$(cat /etc/timezone 2>/dev/null)" = "Asia/Shanghai" ] || fail="${fail} /etc/timezone"
     [ "$(date +%z)" = "+0800" ] || fail="${fail} date+%z"
     [ "$(wc -l </etc/apk/repositories)" -eq 2 ] || fail="${fail} apk-repositories"
-    for b in curl drill git nc nslookup; do
+    for b in curl drill git nc nslookup openssl sha256sum shasum; do
       command -v "$b" >/dev/null 2>&1 || fail="${fail} bin:$b"
     done
     if [ -n "${fail}" ]; then printf "FAIL%s" "${fail}"; exit 1; fi

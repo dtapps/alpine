@@ -1,6 +1,6 @@
 # 安全策略
 
-本仓库是一个自建镜像仓库，目前包含三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`，Alpine 官方源提供的 `ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`gzip`、`jq`、`netcat-openbsd`、`tar`、`tzdata`、`unzip`、`wget`、`zip`）、Chromium 无头浏览器镜像（`.cnb/docker/Dockerfile.chromium`）与 Firefox 无头浏览器镜像（`.cnb/docker/Dockerfile.firefox`；`.cnb/docker/Dockerfile.headless` 只是 Chromium 的本地/下游派生配方，CI 不发布）。两个浏览器镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 digest 钉住），因此同时继承基座的工具、时区与 APK 源配置；CNB 侧再覆写源以引入 `community` 里的 `chromium` / `firefox` 及其图形/渲染依赖，GitHub 侧沿用官方源（已含 `community`）；制品分别推送到子路径 `/chromium`、`/firefox`。三者都没有业务代码，也没有自研二进制。
+本仓库是一个自建镜像仓库，目前包含三个镜像：Alpine 基础镜像（`.cnb/docker/Dockerfile.alpine`，Alpine 官方源提供的 `ca-certificates`、`coreutils`、`curl`、`drill`、`git`、`gzip`、`jq`、`netcat-openbsd`、`openssl`、`perl-utils`、`tar`、`tzdata`、`unzip`、`wget`、`zip`）、Chromium 无头浏览器镜像（`.cnb/docker/Dockerfile.chromium`）与 Firefox 无头浏览器镜像（`.cnb/docker/Dockerfile.firefox`；`.cnb/docker/Dockerfile.headless` 只是 Chromium 的本地/下游派生配方，CI 不发布）。两个浏览器镜像都 `FROM` 本仓库构建的 Alpine 基础镜像（CI 按 digest 钉住），因此同时继承基座的工具、时区与 APK 源配置；CNB 侧再覆写源以引入 `community` 里的 `chromium` / `firefox` 及其图形/渲染依赖，GitHub 侧沿用官方源（已含 `community`）；制品分别推送到子路径 `/chromium`、`/firefox`。三者都没有业务代码，也没有自研二进制。
 
 下文的支持范围、标签与信任面以 **Alpine 基础镜像**为主；两个浏览器镜像的攻击面、扫描口径与取舍见 [`docs/chromium/security-baseline.md`](docs/chromium/security-baseline.md) 与 [`docs/firefox/security-baseline.md`](docs/firefox/security-baseline.md)，三镜像共用的扫描规则见 [`docs/common/security-and-scan.md`](docs/common/security-and-scan.md)。
 
@@ -39,7 +39,7 @@
 - 定时重建（CNB 每周一、三、五，GitHub 每天 `00:05`）：装包层按 APK 索引指纹失效 + `FROM alpine:latest`，包级补丁与新 point release 最迟下一次定时构建进入镜像
 - 构建前校验 `version` 白名单（只接受 `空|latest|3.25|3.25.1|3.25.1@sha256:<64hex>`），避免非法值进入 `FROM` 引用
 - 用户输入与标签名、`FROM` 引用之间没有自由拼接：标签名取的是容器内解析出来的实际版本，`latest` 永远进不了标签，也不会被误写成任意 tag
-- 提升 `latest` 前先跑六项冒烟断言（基座版本前缀、时区、日期偏移、源行数、五个命令、OCI 标签版本），失败则移动标签不动
+- 提升 `latest` 前先跑六项冒烟断言（基座版本前缀、时区、日期偏移、源行数、八个命令、OCI 标签版本），失败则移动标签不动
 - 登录用 `docker login --password-stdin`，token 不进入命令行参数；脚本退出时删除 `~/.docker/config.json`
 - SCA 流水线在 push 与 PR 上扫描 `Dockerfile` 的依赖：`cnbcool/sca-vulnerability`、`sca-license`、`sca-sbom` （见 `.cnb/workflows/sca.yml`）
 - 平台内置代码安全扫描（敏感信息 + 开源组件），排除规则集中在 `.scanignore`，目前只排除了两张二进制图片资源

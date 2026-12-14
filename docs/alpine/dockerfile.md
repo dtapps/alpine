@@ -102,7 +102,7 @@ RUN set -eux; \
     echo "apk-index: ${APK_INDEX_DIGEST}"; \
     sed -i 's@dl-cdn.alpinelinux.org@mirrors.cloud.tencent.com@g' /etc/apk/repositories; \
     apk add --no-cache \
-        ca-certificates coreutils curl drill git gzip jq netcat-openbsd tar tzdata unzip wget zip; \
+        ca-certificates coreutils curl drill git gzip jq netcat-openbsd openssl perl-utils tar tzdata unzip wget zip; \
     ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime; \
     echo "Asia/Shanghai" >/etc/timezone; \
     rm -rf /var/cache/apk/* /tmp/* /var/tmp/* /root/.cache
@@ -137,15 +137,17 @@ GitHub 侧去掉 `sed` 那一行，直接 `apk add`：GitHub runner 在境外，
 | `gzip`            | 待实测   | 待实测   | GNU gzip，完整参数与 `zcat`，替换 busybox 精简版                   |
 | `jq`              | 待实测   | 待实测   | JSON 解析/格式化，`curl` 输出与接口响应直接可读                    |
 | `netcat-openbsd`  | 0.04 MiB | 0.16 MiB | `nc -zv host port` 探端口                                          |
+| `openssl`         | 待实测   | 待实测   | `openssl` 命令行，TLS/摘要计算；`curl` 依赖的 `libssl` 不含命令    |
+| `perl-utils`      | 待实测   | 待实测   | 提供 `shasum`（Digest::SHA）等 Perl 工具；依赖 `perl`              |
 | `tar`             | 待实测   | 待实测   | GNU tar，完整参数，替换 busybox 精简版                             |
 | `tzdata`          | 0.43 MiB | 0.43 MiB | `Asia/Shanghai` 时区数据                                           |
 | `unzip`           | 待实测   | 待实测   | Info-ZIP 解压 `.zip`                                               |
 | `wget`            | 待实测   | 待实测   | 单文件下载，不少脚本硬编码 `wget`                                  |
 | `zip`             | 待实测   | 待实测   | Info-ZIP 压缩 `.zip`                                               |
 
-单位 MiB；「安装」是该包自身的安装体积，「净增」是把它的依赖闭包一起装进来后镜像增加的量（数据来自 Alpine v3.24 官方 APKINDEX，取数 2026-10-31）。基线 `alpine:3.24.3` 自身安装约 8.02 MiB（压缩 3.53 MiB），六个老包净增合计约 13.9 MiB。`coreutils` / `jq` / `wget` / `gzip` / `tar` / `unzip` / `zip` 体积尚未实测，补测后回填；知道确切数字前不要对外宣称增量。基座现在跟随上游，小版本升级后这些数字会有小幅变化，但不影响量级与取舍判断。
+单位 MiB；「安装」是该包自身的安装体积，「净增」是把它的依赖闭包一起装进来后镜像增加的量（数据来自 Alpine v3.24 官方 APKINDEX，取数 2026-10-31）。基线 `alpine:3.24.3` 自身安装约 8.02 MiB（压缩 3.53 MiB），六个老包净增合计约 13.9 MiB。`coreutils` / `jq` / `wget` / `gzip` / `tar` / `unzip` / `zip` / `openssl` / `perl-utils` 体积尚未实测，补测后回填；知道确切数字前不要对外宣称增量。基座现在跟随上游，小版本升级后这些数字会有小幅变化，但不影响量级与取舍判断。
 
-十三个包的选择标准是同一句话：**进容器就能定位问题、拉代码、看懂接口返回、打包解包**。HTTP、端口、DNS 三条链路各有一个工具，再加 git、证书、时区、GNU 基础工具、JSON、`wget` 与 `tar` / `gzip` / `zip` / `unzip`，覆盖了绝大多数「服务连不上」「代码拉不下来」「返回体看不清」「归档打不开」的排查路径。
+十五个包的选择标准是同一句话：**进容器就能定位问题、拉代码、看懂接口返回、打包解包、校验摘要**。HTTP、端口、DNS 三条链路各有一个工具，再加 git、证书、时区、GNU 基础工具、JSON、`wget` 与 `tar` / `gzip` / `zip` / `unzip`，以及 `sha256sum` / `shasum` / `openssl` 三种摘要与 TLS 工具，覆盖了绝大多数「服务连不上」「代码拉不下来」「返回体看不清」「归档打不开」「文件校验对不上」的排查路径。
 
 注意「安装」和「净增」差得远的那一行：`curl` 自身只有 0.27 MiB，但它拖来了 `libcurl`、`nghttp2-libs`、`brotli-libs`、`zstd-libs`、`libidn2`、`libunistring` 一串依赖，实际代价 5.06 MiB。评估「要不要加某个包」时只看单包体积会严重低估，必须看闭包。
 

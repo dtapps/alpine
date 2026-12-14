@@ -111,14 +111,14 @@ docker manifest inspect docker.cnb.cool/dtapp/alpine:3.25.1-linux-amd64
 
 脚本在提升 `latest` 之前跑六项断言，失败会直接 `exit 1`，`latest` 与 `<minor>` 保持不动。此时版本标签（如 `3.25.1`）已经指向那份坏产物了（构建阶段就推了），这是排查线索而不是故障：按 `latest`/`3.25` 拉取的下游不受影响，重新构建成功后会把它覆盖回来。
 
-| 断言失败                                        | 常见原因                                                              |
-|-------------------------------------------------|-----------------------------------------------------------------------|
-| `/etc/alpine-release` 前缀不是 `${ALPINE_REAL}` | 解析出的版本与真正拉到的基座不一致（代理缓存、tag 漂移、多平台选中）  |
-| `/etc/timezone` 不是 `Asia/Shanghai`            | `RUN` 里写时区那两行被删或顺序错了                                    |
-| `date +%z` 不是 `+0800`                         | 只写了 `/etc/timezone`，漏了 `/etc/localtime` 的符号链接              |
-| `/etc/apk/repositories` 不是 2 行               | 换源时重写了整份文件、少写 `main` 或 `community`，或多了空行          |
-| `curl`/`drill`/`git`/`nc`/`nslookup` 缺失       | 包名写错（习惯性写 `dig`/`bind-tools`），或删包时没同步改断言         |
-| OCI 标签 `version` 与 `${STAMP}` 不符           | `--build-arg IMAGE_VERSION` 没传到，或 Dockerfile 的 `ARG` 没重新声明 |
+| 断言失败                                                                 | 常见原因                                                                                |
+|--------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `/etc/alpine-release` 前缀不是 `${ALPINE_REAL}`                          | 解析出的版本与真正拉到的基座不一致（代理缓存、tag 漂移、多平台选中）                    |
+| `/etc/timezone` 不是 `Asia/Shanghai`                                     | `RUN` 里写时区那两行被删或顺序错了                                                      |
+| `date +%z` 不是 `+0800`                                                  | 只写了 `/etc/timezone`，漏了 `/etc/localtime` 的符号链接                                |
+| `/etc/apk/repositories` 不是 2 行                                        | 换源时重写了整份文件、少写 `main` 或 `community`，或多了空行                            |
+| `curl`/`drill`/`git`/`nc`/`nslookup`/`openssl`/`sha256sum`/`shasum` 缺失 | 包名写错（习惯性写 `dig`/`bind-tools`、`perl` 而非 `perl-utils`），或删包时没同步改断言 |
+| OCI 标签 `version` 与 `${STAMP}` 不符                                    | `--build-arg IMAGE_VERSION` 没传到，或 Dockerfile 的 `ARG` 没重新声明                   |
 
 修好后重跑即可：同名版本标签会被覆盖。不需要手工删标签——它本来就不是留档用的。
 

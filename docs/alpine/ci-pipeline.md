@@ -70,14 +70,14 @@ STAGE=merge（两个 cnb:await 等到 key 之后）
 
 ## 冒烟断言
 
-| 断言                                          | 防的是什么                                     |
-|-----------------------------------------------|------------------------------------------------|
-| `/etc/alpine-release` 前缀为 `${ALPINE_REAL}` | 解析出的版本与真正拉到的基座不一致             |
-| `cat /etc/timezone` 为 `Asia/Shanghai`        | 时区文件没落盘，或 `tzdata` 被误删             |
-| `date +%z` 为 `+0800`                         | 只写了 `/etc/timezone` 却漏了 `/etc/localtime` |
-| `/etc/apk/repositories` 2 行                  | 换源脚本写坏文件，或上游改动了仓库列表         |
-| `curl`/`drill`/`git`/`nc`/`nslookup` 可执行   | 包名写错后构建仍成功                           |
-| OCI 标签 `version` 等于 `${STAMP}`            | `--build-arg IMAGE_VERSION` 没传对             |
+| 断言                                                                       | 防的是什么                                     |
+|----------------------------------------------------------------------------|------------------------------------------------|
+| `/etc/alpine-release` 前缀为 `${ALPINE_REAL}`                              | 解析出的版本与真正拉到的基座不一致             |
+| `cat /etc/timezone` 为 `Asia/Shanghai`                                     | 时区文件没落盘，或 `tzdata` 被误删             |
+| `date +%z` 为 `+0800`                                                      | 只写了 `/etc/timezone` 却漏了 `/etc/localtime` |
+| `/etc/apk/repositories` 2 行                                               | 换源脚本写坏文件，或上游改动了仓库列表         |
+| `curl`/`drill`/`git`/`nc`/`nslookup`/`openssl`/`sha256sum`/`shasum` 可执行 | 包名写错后构建仍成功                           |
+| OCI 标签 `version` 等于 `${STAMP}`                                         | `--build-arg IMAGE_VERSION` 没传对             |
 
 ## 本镜像的失败排查
 

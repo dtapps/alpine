@@ -6,11 +6,11 @@
 
 ```bash
 docker build -f .cnb/docker/Dockerfile.alpine -t alpine:local .   # 默认 ALPINE_VERSION=latest
-docker run --rm alpine:local sh -c 'cat /etc/alpine-release; date; command -v curl drill git jq wget nc nslookup'
+docker run --rm alpine:local sh -c 'cat /etc/alpine-release; date; command -v curl drill git jq wget nc nslookup openssl sha256sum shasum'
 ```
 
 - 构建上下文是仓库根目录（命令最后的 `.`），Dockerfile 在 `.cnb/docker/`，所以必须 `-f` 指定；`COPY` 之类的相对路径仍以根目录为基准。
-- 不传 `--build-arg` 时用的是 `ARG ALPINE_VERSION=latest` 的默认值，与 CI 定时任务完全一致：本地这一跑就等于「今天上游最新的 alpine + 十三个包」，和 cron 当天的产物同源同内容。
+- 不传 `--build-arg` 时用的是 `ARG ALPINE_VERSION=latest` 的默认值，与 CI 定时任务完全一致：本地这一跑就等于「今天上游最新的 alpine + 十五个包」，和 cron 当天的产物同源同内容。
 - 想复现某次具体产物，别改文件，传参即可：`--build-arg ALPINE_VERSION=3.25.1`（要位级一致就带 `@sha256:...`）。钉住之后 `FROM` 拉到的就是那一份，与上游当天发没发新补丁无关。
 - 这是最快的验证路径：宿主架构即产物架构，产物直接进本地 image store，可以立刻 `docker run`。
 
@@ -179,14 +179,14 @@ docker buildx build -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARC
 
 9. **冒烟测试**：在提升 `3.25` / `latest` 之前，先验证 amd64 产物，六项断言：
 
-| # | 断言                                                 | 在验什么                     |
-|---|------------------------------------------------------|------------------------------|
-| 1 | `cut -d- -f1 /etc/alpine-release` 等于 `ALPINE_REAL` | 镜像确实基于当次解析出的基座 |
-| 2 | `/etc/timezone` 是 `Asia/Shanghai`                   | 时区文件写入                 |
-| 3 | `date +%z` 是 `+0800`                                | 时区真的生效                 |
-| 4 | `/etc/apk/repositories` 恰好两行                     | 源没被写坏                   |
-| 5 | `curl`/`drill`/`git`/`nc`/`nslookup` 都可执行        | 预装工具齐全                 |
-| 6 | label `org.opencontainers.image.version` 等于 STAMP  | 版本标签写对了               |
+| # | 断言                                                                         | 在验什么                     |
+|---|------------------------------------------------------------------------------|------------------------------|
+| 1 | `cut -d- -f1 /etc/alpine-release` 等于 `ALPINE_REAL`                         | 镜像确实基于当次解析出的基座 |
+| 2 | `/etc/timezone` 是 `Asia/Shanghai`                                           | 时区文件写入                 |
+| 3 | `date +%z` 是 `+0800`                                                        | 时区真的生效                 |
+| 4 | `/etc/apk/repositories` 恰好两行                                             | 源没被写坏                   |
+| 5 | `curl`/`drill`/`git`/`nc`/`nslookup`/`openssl`/`sha256sum`/`shasum` 都可执行 | 预装工具齐全                 |
+| 6 | label `org.opencontainers.image.version` 等于 STAMP                          | 版本标签写对了               |
 
 第 1 项是基座跟随 `latest` 之后新增的：既然基座每次都可能变，就必须确认「这次装的包确实来自我以为的那个 alpine 版本」，否则标签上的版本号就是假的。第 6 项在容器外单独用 `docker image inspect` 校验。
 

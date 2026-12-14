@@ -49,14 +49,14 @@ esac
 
 `<major.minor>` 与 `latest` 只在全部通过后提升：
 
-| 断言                                                        |
-|-------------------------------------------------------------|
-| `/etc/alpine-release` 前缀等于解析出的版本                  |
-| `/etc/timezone` 为 `Asia/Shanghai`                          |
-| `date +%z` 为 `+0800`                                       |
-| `/etc/apk/repositories` 恰好 2 行                           |
-| `curl` / `drill` / `git` / `nc` / `nslookup` 五个命令可执行 |
-| OCI 标签 `version` 等于本次版本标签名                       |
+| 断言                                                                                             |
+|--------------------------------------------------------------------------------------------------|
+| `/etc/alpine-release` 前缀等于解析出的版本                                                       |
+| `/etc/timezone` 为 `Asia/Shanghai`                                                               |
+| `date +%z` 为 `+0800`                                                                            |
+| `/etc/apk/repositories` 恰好 2 行                                                                |
+| `curl` / `drill` / `git` / `nc` / `nslookup` / `openssl` / `sha256sum` / `shasum` 八个命令可执行 |
+| OCI 标签 `version` 等于本次版本标签名                                                            |
 
 任一项失败脚本 `exit 1`，`<major.minor>` 与 `latest` 停在上一份可用产物；`<alpine 版本>` 已在构建阶段推过，会被下一次成功构建覆盖。
 
