@@ -23,19 +23,9 @@ updates:
 
   # Docker 基础镜像依赖（分别扫描两侧 Dockerfile 的 FROM / ARG 镜像标签）
   - package-ecosystem: 'docker'
-    directory: '/.github/docker'
-    schedule:
-      interval: 'daily'
-    cooldown:
-      # 不启用冷却时间
-      default-days: 0
-    labels:
-      - 'dependencies'
-      - 'docker'
-
-  # CNB 依赖（扫描 .cnb/docker 下的 FROM / ARG 镜像标签）
-  - package-ecosystem: 'docker'
-    directory: '/.cnb/docker'
+    directories:
+      - '/.cnb/docker'
+      - '/.github/docker'
     registries:
       - 'cnb-docker'
     schedule:
