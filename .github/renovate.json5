@@ -1,5 +1,7 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // Renovate 配置规范（renovate-config-spec）1.2.5
+  // 运行方式：GitHub App（Mend 托管 / Community Cloud），仓库内没有 renovate workflow 或自备 token。
   // 定位：由 Mend 官方托管的 Renovate App（Community Cloud 免费版）运行，
   //       与 .github/dependabot.yml 同时生效，自动创建依赖更新 PR。
   // 调度：App 每 4 小时检查一次活跃仓库，无需仓库内 workflow 或自备 token。
@@ -11,14 +13,17 @@
   // 标签：与 dependabot.yml 共用 dependencies / github-actions / docker，
   //       由 .github/workflows/sync-labels.yml 从两个文件自动同步。
   extends: ["config:recommended"],
-  // 实际调度频率由 Renovate App 决定（Community Cloud 每 4 小时一次）；这里不额外限制时段。
+  // GitHub App 由托管端默认开启 Merge Confidence 徽章，不额外加预设。
   timezone: "Asia/Shanghai",
+  // 实际调度频率由 Renovate App 决定（Community Cloud 每 4 小时一次）；这里不额外限制时段。
   schedule: ["at any time"],
   // 依赖面很小（两类生态、各十几个包），限速只为避免一次性刷屏。
   prConcurrentLimit: 5,
   prHourlyLimit: 2,
+  // config:recommended 默认开语义化提交，显式禁用后前缀才稳定生效。
+  semanticCommits: "disabled",
   // 与仓库现有提交风格保持一致：build(deps): bump xxx
-  // commitMessagePrefix 优先于语义化提交配置，这里直接覆盖前缀。
+  // dependabot.yml 未声明 commit-message.prefix，这里沿用仓库既有前缀。
   commitMessagePrefix: "build(deps):",
   commitMessageAction: "bump",
   // major 单独 PR 便于人工评估破坏性变更；minor/patch 按包合并（默认行为，显式声明）。
@@ -30,27 +35,32 @@
   dependencyDashboardApproval: false,
   dependencyDashboardTitle: "依赖更新面板（Renovate）",
   dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
-  dependencyDashboardFooter: "Renovate 自动创建 PR；与 dependabot.yml 两套调度独立，两边可能对同一依赖各提一份更新。",
-  enabledManagers: ["dockerfile", "github-actions"],
+  dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
+  enabledManagers: ["dockerfile", "github-actions"],
   // 依赖更新 PR 一律人工确认后合并；CI 只做构建与冒烟，不会自动合入。
   automerge: false,
   packageRules: [
-    // ---------- GitHub Actions ----------
-    {matchManagers: ["github-actions"], addLabels: ["github-actions"]},
+    // ---------- Docker ----------
     {
-      matchManagers: ["github-actions"],
-      matchUpdateTypes: ["minor", "patch", "digest"],
-      groupName: "GitHub Actions（非 major）",
+      matchManagers: ["dockerfile"],
+      addLabels: ["docker"],
+      // 与 dependabot.yml docker 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
     },
-    // ---------- Dockerfile ----------
-    {matchManagers: ["dockerfile"], addLabels: ["docker"]},
     {
       matchManagers: ["dockerfile"],
       matchUpdateTypes: ["minor", "patch", "digest"],
       groupName: "Docker 基础镜像（非 major）",
+    },
+    // .cnb/docker 的镜像来自 CNB 制品库，Renovate App 没有凭据；
+    // 凭据由 dependabot.yml 的 registries.cnb-docker 提供，这里跳过该目录避免刷错误。
+    {
+      matchManagers: ["dockerfile"],
+      matchFileNames: [".cnb/docker/**"],
+      enabled: false,
     },
     // 基座刻意跟随上游：ARG ALPINE_VERSION 必须保持默认 latest，钉版本走 --build-arg
     // 或流水线输入，不接受 Renovate 把 alpine 标签写死进 Dockerfile。
@@ -72,6 +82,18 @@
         "docker.cnb.cool/dtapp/alpine/firefox",
       ],
       enabled: false,
+    },
+    // ---------- GitHub Actions ----------
+    {
+      matchManagers: ["github-actions"],
+      addLabels: ["github-actions"],
+      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
+    },
+    {
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "GitHub Actions（非 major）",
     },
   ],
 }
