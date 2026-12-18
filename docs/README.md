@@ -1,6 +1,6 @@
 # 文档索引
 
-本仓库三个镜像的文档分开维护，结构对称：每个镜像都有自己的「速查页 + 分册索引 + 12 篇分册」，跨镜像重复的机制统一收在 `docs/common/`，镜像分册引用而不复述。
+本仓库三个镜像的文档分开维护，结构对称：每个镜像都有自己的「速查页 + 分册索引 + 12 篇分册」，跨镜像重复的机制统一收在 `docs/common/`，镜像分册引用而不复述。仓库根目录还提供一个独立的 GitHub composite action（[github-action.md](github-action.md)），它与镜像是两条消费路径。
 
 | 镜像                             | 速查                                     | 分册索引                               | 分册数量 |
 |----------------------------------|------------------------------------------|----------------------------------------|----------|
@@ -17,6 +17,10 @@
 | 容器里要 `curl` / `dig` / `nc` 这类排障工具 | [Alpine 基础镜像](alpine/README.md)                                                                                             |
 | 容器里要跑无头浏览器（截图、PDF、E2E）      | [Chromium 镜像](chromium/README.md) 或 [Firefox 镜像](firefox/README.md)                                                        |
 | 两个都要                                    | 直接用浏览器镜像：它们已叠在本仓库的 Alpine 基座上，继承 `curl` / `nc` / `drill` / `git` / `tar` / `zip`；缺 `dig` 等再派生一层 |
+
+## GitHub Action（alpine-run）
+
+根目录的 [`action.yml`](../action.yml) 是纯 composite action：在原生 runner 上执行命令、导出 env、上传 artifact，不使用容器也不提供 Alpine 工具链。输入、旧输入迁移与维护约定见 [github-action.md](github-action.md)；需要镜像环境时仍按上表选镜像。
 
 ## 三个镜像的关系
 
@@ -63,6 +67,7 @@
 - [README.md](../README.md) —— 仓库总览：三个镜像一览、快速使用、仓库结构
 - [cnb.md](cnb.md) —— CNB 平台层：内置变量与地址来源、事件矩阵、按钮/权限、imports、元数据、排错
 - [github.md](github.md) —— GitHub Actions 与 GHCR：副本的目录与同步规则、触发矩阵、变量契约、与 CNB 的差异
+- [github-action.md](github-action.md) —— 根目录 `action.yml` 的输入、原生执行模型、旧输入迁移与自测
 - [cache-implementation.md](cache-implementation.md) —— 构建缓存实现：APK 索引指纹、registry 缓存、`CACHE` 开关与回滚
 
 ## 平台与流水线文档

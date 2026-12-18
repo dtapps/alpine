@@ -68,6 +68,12 @@ docker run --rm ghcr.io/dtapps/alpine/firefox:latest firefox --version
 
 GitHub 侧浏览器镜像的基座就是这里产出的 `ghcr.io/<owner>/<repo>`：`build-chromium.sh` / `build-firefox.sh` 按 `version` 找到同名基座标签，再用 `imagetools inspect` 取 digest 钉进构建。所以两个平台都只解析**自己 registry 里**的基座，**digest 不通用**，不要跨平台比对；fork 后浏览器镜像找的也是 fork 自己 namespace 下的基座，不会借用 `dtapps` 的产物。
 
+## 仓库自带的 composite action
+
+根目录的 [`action.yml`](../action.yml) 是本仓库对外的另一个入口：`uses: dtapps/alpine@<ref>`。它是**纯 composite action**，在原生 runner 上跑 `command`、把 `env` 输入写进 `GITHUB_ENV`、按需上传 artifact；不拉 GHCR 镜像、不起容器、不调用 `docker run`，也不装系统依赖。它与上面的三条构建 workflow 无关，也不消费 `/chromium`、`/firefox` 标签——需要那套环境时仍用 `docker run` 或 workflow 的 `container:`。
+
+输入契约、旧输入（`image*` / `container-shell`）迁移与自测方式见 [GitHub Action：alpine-run](github-action.md)。改 action 不需要同步 `.cnb/`，它不是那两份构建副本之一。
+
 ## 触发矩阵
 
 | 事件                | build-alpine.yml | build-chromium.yml                        | build-firefox.yml                        | 行为                                                                                                                                  |
@@ -186,11 +192,13 @@ gh run download <run-id> -n alpine-annotation
 - **两份副本要同步**：改镜像内容（`.github/docker/`）或标签/冒烟/元数据（`.github/scripts/`）时，必须同时改 `.cnb/` 里的对应实现。PR 里少改一侧，等于让两个 registry 推不同内容的同名标签。
 - **平台胶水各自维护**：触发器、时区、缓存后端、元数据落地、action 版本只改自己那一份，不要为了「统一」把 GitHub 侧的逻辑塞进 CNB 的 imports 体系，反之亦然。
 - workflow 里用到的 action（`actions/checkout`、`docker/setup-*` 等）版本由 [dependabot](../.github/dependabot.yml) 的 `github-actions` 生态扫描，升级后至少手动跑一次三条 workflow。
+- 根目录 `action.yml` 与 `scripts/action/` 是对外的 composite action，不是构建副本：改输入或步骤时同步 [github-action.md](github-action.md) 与根 [README.md](../README.md)，不需要动 `.cnb/`；根 `action.yml` 不是 workflow，`actionlint` 不校验它。
 - Dockerfile 里的基础镜像标签由 dependabot 的 `docker` 生态扫描，按 `.github/docker`、`.cnb/docker` 两个目录各配一条，改动 Dockerfile 目录时记得同步 dependabot 条目。
 - 不要在 GitHub workflow 里改用 `docker/build-push-action` 的三行式构建：单平台标签校验、冒烟、提升顺序都在 `.github/scripts/` 里，换成 action 等于把同一份契约再实现一遍。
 
 ## 相关文档
 
+- [GitHub Action：alpine-run](github-action.md)
 - [CNB 流水线（平台层）](cnb.md)
 - [标签契约（共享）](common/tags.md)
 - [CI 与定时任务（共享）](common/ci-and-schedules.md)

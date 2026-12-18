@@ -54,9 +54,25 @@ FROM ghcr.io/dtapps/alpine:latest
 # Firefox 同理：ghcr.io/dtapps/alpine/firefox:latest
 ```
 
+## GitHub Action（alpine-run）
+
+仓库根目录还提供 [`action.yml`](action.yml)：一个**纯 composite action**，在原生 runner 上执行命令、导出 `KEY=VALUE` 环境变量、按需上传 artifact。它不拉镜像、不起容器、不调用 `docker run`，也不安装系统依赖；需要 Alpine 工具链或无头浏览器时仍应使用上面的发布镜像。
+
+```yaml
+- uses: dtapps/alpine@main # 生产建议钉 tag 或 commit SHA
+  with:
+    command: 'mkdir -p out && printf "hello\n" > out/hello.txt'
+    env: |
+      FOO=bar
+    bin-dir: out
+```
+
+输入、迁移说明与维护约定见 [docs/github-action.md](docs/github-action.md)。
+
 ## 仓库结构
 
 ```text
+action.yml                          # GitHub composite action（原生 runner 执行命令，不使用容器）
 .cnb/
 ├── docker/
 │   ├── Dockerfile.alpine           # Alpine 基础镜像
@@ -100,8 +116,10 @@ docs/
 ├── chromium/                       # Chromium 镜像文档（README + index + 12 篇）
 ├── firefox/                        # Firefox 镜像文档（README + index + 12 篇）
 ├── cnb.md                          # CNB 平台层说明（内置变量与地址来源、按钮、元数据）
-└── github.md                       # GitHub Actions / GHCR 平台说明（副本的同步规则）
+├── github.md                       # GitHub Actions / GHCR 平台说明（副本的同步规则）
+└── github-action.md                # 根目录 action.yml 的用法、输入与迁移
 scripts/                            # 跨平台共享脚本（不随两份副本复制）
+├── action/                         # action.yml 的 helper 脚本（resolve-paths / export-env）
 ├── ci/render-ci-notice.sh          # CNB 扫描/评审结果的 IM 通知正文渲染（企业微信/飞书/钉钉）
 ├── format.sh                       # make format 的实现（yamlfmt / markdownfmt / shfmt / dockerfmt）
 ├── get-build-time.sh               # 取构建时间
@@ -122,6 +140,7 @@ GitHub 的 hosted runner 在境外，直连官方源最快，这一侧的 Docker
 - 提交前跑 `make format`（yamlfmt / markdownfmt / shfmt / dockerfmt）；范围包含 `.cnb/`、`.github/` 两侧的脚本、Dockerfile 与流水线配置。改了脚本再跑 `shellcheck -s sh <file>`。
 - 标签是对外契约：改名或删除标签要先按各镜像 `images-and-tags.md` 里的兼容流程走；制品库列表里「多架构 / 单平台」和「压缩后 vs 解压后」的口径，见三个镜像 README 的「制品库列表里的标签与数字怎么读」一节。两个平台都使用 registry 缓存：CNB 每个镜像多一个 `buildcache` 缓存清单，GitHub 按架构拆成两个 `buildcache-<arch>`；它们不是可拉取的镜像标签。
 - 两个平台的 Dockerfile 与脚本是两份副本（`.cnb/`、`.github/`）：改镜像内容、标签规则或冒烟断言时两处都要改；只改平台胶水时各改各的。平台层说明见 [docs/cnb.md](docs/cnb.md) 与 [docs/github.md](docs/github.md)。
+- 根目录 `action.yml` 是独立的 GitHub composite action，不使用容器，也不属于上述两份副本；改它的输入或步骤契约时同步 [docs/github-action.md](docs/github-action.md) 即可。
 - 安全报告走 [SECURITY.md](SECURITY.md)，贡献流程与硬性规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 文档入口：[docs/README.md](docs/README.md)。
 

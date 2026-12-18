@@ -1,6 +1,6 @@
 # 贡献指南
 
-本仓库只做一件事：构建三个自建镜像（Alpine 基础镜像、Chromium 镜像、Firefox 镜像；`Dockerfile.headless` 只是 Chromium 的本地派生配方，CI 不发布），由 CNB、GitHub Actions 两套流水线分别推送到 CNB 制品库与 GHCR。两个浏览器镜像都 `FROM` 本仓库的 Alpine 基座，因此发布顺序固定为基座先行。两个平台各维护一份 Dockerfile 与构建脚本（`.cnb/`、`.github/`，有意复制、不互相引用）。它没有应用代码、没有测试用例，所以「贡献」通常意味着改 Dockerfile、改构建脚本，或修文档——注意镜像内容与标签规则是两份副本，要一起改。各镜像细节与共享规则见 [`docs/`](docs/README.md)，两个平台的发布方式见 [`docs/cnb.md`](docs/cnb.md) 与 [`docs/github.md`](docs/github.md)。
+本仓库只做一件事：构建三个自建镜像（Alpine 基础镜像、Chromium 镜像、Firefox 镜像；`Dockerfile.headless` 只是 Chromium 的本地派生配方，CI 不发布），由 CNB、GitHub Actions 两套流水线分别推送到 CNB 制品库与 GHCR。两个浏览器镜像都 `FROM` 本仓库的 Alpine 基座，因此发布顺序固定为基座先行。两个平台各维护一份 Dockerfile 与构建脚本（`.cnb/`、`.github/`，有意复制、不互相引用）。它没有应用代码、没有测试用例，所以「贡献」通常意味着改 Dockerfile、改构建脚本，或修文档——注意镜像内容与标签规则是两份副本，要一起改。根目录另有独立的 [`action.yml`](action.yml)（纯 composite action，不使用容器），不属于那两份副本。各镜像细节与共享规则见 [`docs/`](docs/README.md)，两个平台的发布方式见 [`docs/cnb.md`](docs/cnb.md) 与 [`docs/github.md`](docs/github.md)，对外 action 见 [`docs/github-action.md`](docs/github-action.md)。
 
 安全问题的报告渠道在 [SECURITY.md](SECURITY.md)，不要用 issue 报敏感问题。
 
@@ -25,6 +25,8 @@ brew install shfmt yamlfmt markdownfmt dockerfmt shellcheck
 | `.github/scripts/build-*.sh`       | GitHub 侧：同上                    | 与另一侧同步标签/冒烟规则                             |
 | `.cnb/workflows/*.yml`             | CNB 各事件对应的流水线             | 同步 `.cnb/web_trigger.yml`                           |
 | `.github/workflows/*.yml`          | GitHub Actions 流水线（推 GHCR）   | 只维护平台胶水（触发器/缓存/元数据落地）              |
+| `action.yml`                       | 对外的 GitHub composite action     | 原生 runner 执行命令，不使用容器；改输入同步文档      |
+| `scripts/action/*.sh`              | action 的路径解析与 env 导出       | POSIX `sh`；不属于 `.cnb/` / `.github/` 两份副本      |
 | `.cnb.yml`                         | include 列表与定时任务             | 定时任务不传 `version`                                |
 | `.cnb/security/`、`.scanignore`    | 安全扫描配置                       | 只在确认误报时加排除                                  |
 | `.dockerignore`                    | 构建上下文排除项                   | 别排掉两个平台的 Dockerfile                           |
@@ -33,7 +35,7 @@ brew install shfmt yamlfmt markdownfmt dockerfmt shellcheck
 
 ## 提交前必做
 
-1. 跑 `make format`。YAML / JSON / JSON5 / SQL / Markdown / Shell / Dockerfile 七类统一格式化（范围含 `.cnb/`、`.github/` 两侧的流水线、脚本与 Dockerfile），CI 不校验格式，但 diff 里混进格式噪音会拖慢评审。改了任一脚本再跑一次 `shellcheck -s sh <file>`；改了 `.github/workflows/` 跑一次 `actionlint`。
+1. 跑 `make format`。YAML / JSON / JSON5 / SQL / Markdown / Shell / Dockerfile 七类统一格式化（范围含 `.cnb/`、`.github/` 两侧的流水线、脚本与 Dockerfile，以及根 `action.yml` 与 `scripts/action/`），CI 不校验格式，但 diff 里混进格式噪音会拖慢评审。改了任一脚本再跑一次 `shellcheck -s sh <file>`；改了 `.github/workflows/` 跑一次 `actionlint`。根 `action.yml` 不是 workflow，`actionlint` 不校验它，用 `ruby -ryaml -e 'YAML.load_file("action.yml", aliases: true)'` 过一遍 YAML 即可。
 2. 本地构建一次，确认镜像仍可用：
 
 ```bash
