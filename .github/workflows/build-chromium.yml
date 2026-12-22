@@ -151,6 +151,17 @@ jobs:
         run: |
           source .github/scripts/build-chromium.sh
 
+      - name: 更新 Docker Hub 仓库说明
+        # 第三方 action（非 Docker 官方）：把根目录 README.md 写进仓库 Overview。
+        # 与镜像同步同样按令牌检测，未配置 secret 时整步跳过。
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_IMAGE }}
+          readme-filepath: ./README.md
+
       - name: 写入运行摘要
         if: always()
         run: |
