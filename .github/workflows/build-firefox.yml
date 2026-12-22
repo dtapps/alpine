@@ -136,6 +136,11 @@ jobs:
         # version 与 build 阶段一致，用来解析同一个 <alpine 版本> 标签。
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 可选：两项都配置才推 Docker Hub，未配置时脚本按空串跳过，GHCR 不受影响。
+          # DOCKERHUB_TOKEN 必须是 Docker Hub Access Token，不是账号密码。
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_IMAGE: dtapps/alpine-firefox
           version: ${{ inputs.version }}
           expected_firefox_major: ${{ inputs.expected_firefox_major }}
           STAGE: merge

@@ -126,6 +126,12 @@ jobs:
         # version 与 build 阶段一致，用来解析同一个 <alpine 版本> 标签。
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 可选：两项都配置（仓库 Settings → Secrets → Actions）才推 Docker Hub，
+          # 未配置时脚本按空串跳过，GHCR 发布不受影响。DOCKERHUB_USERNAME 是登录名，
+          # DOCKERHUB_TOKEN 必须是 Docker Hub Access Token，不是账号密码。
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_IMAGE: dtapps/alpine
           version: ${{ inputs.version }}
           STAGE: merge
         # 必须 source：脚本里的 export、trap 与退出码都留在当前 shell

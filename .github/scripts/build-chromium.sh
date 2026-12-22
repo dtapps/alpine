@@ -581,6 +581,36 @@ for tag in "${MINOR}" latest; do
   info "提升 ${IMAGE}:${tag} → ${STAMP}"
 done
 
+# ---------- 9.5 可选：同步到 Docker Hub（凭据齐全才推） ----------
+# GHCR 仍是主仓库，注册成功与否不影响 GHCR 发布；只有两个 secret 都配置了才推。
+# 复用 imagetools create 逐标签复制 GHCR 上已存在的同名标签：不重新构建、不下载层，
+# 目标与源的多架构 digest 一致。源标签不存在时跳过，保持 Docker Hub 与 GHCR 同构
+# （minor/latest 受基座对齐门禁约束，不能凭空造标签）。失败必须 die。
+mirror_to_dockerhub() ( # $1=标签名
+  tag=$1
+  create_tag_with_retry "${DOCKERHUB_IMAGE}:${tag}" "${IMAGE}:${tag}"
+)
+DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE:-dtapps/alpine-chromium}"
+DOCKERHUB_PUSHED="false"
+if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+  info "登录 Docker Hub（${DOCKERHUB_USERNAME}）"
+  printf '%s' "${DOCKERHUB_TOKEN}" \
+    | docker login -u "${DOCKERHUB_USERNAME}" --password-stdin \
+    || die "docker login Docker Hub 失败"
+  for tag in "${STAMP}" "${STAMP}-linux-amd64" "${STAMP}-linux-arm64" "${MINOR}" latest; do
+    if ! docker buildx imagetools inspect "${IMAGE}:${tag}" >/dev/null 2>&1; then
+      info "GHCR 上无 ${IMAGE}:${tag}，Docker Hub 跳过该标签"
+      continue
+    fi
+    mirror_to_dockerhub "${tag}" \
+      || die "同步 ${DOCKERHUB_IMAGE}:${tag} 到 Docker Hub 失败（已重试 3 次）"
+    info "Docker Hub ${DOCKERHUB_IMAGE}:${tag} ← ${IMAGE}:${tag}"
+  done
+  DOCKERHUB_PUSHED="true"
+else
+  info "DOCKERHUB_USERNAME / DOCKERHUB_TOKEN 未配置，跳过 Docker Hub（仅 GHCR）"
+fi
+
 # ---------- 10. 元数据 ----------
 MANIFEST_REF="${IMAGE}:${STAMP}"
 DIGEST="$(docker buildx imagetools inspect "${MANIFEST_REF}" \
@@ -606,7 +636,9 @@ cat >"${ANNOTATION_FILE}" <<EOF
   "chromium_cache": "${CACHE}",
   "chromium_version": "${CHROMIUM_VERSION}",
   "chromium_built_at": "${BUILT_AT}",
-  "revision": "${BUILD_REVISION}"
+  "revision": "${BUILD_REVISION}",
+  "dockerhub_image": "${DOCKERHUB_IMAGE}",
+  "dockerhub_pushed": "${DOCKERHUB_PUSHED}"
 }
 EOF
 
