@@ -173,11 +173,11 @@ GitHub 的 hosted runner 在境外，直连官方源最快，这一侧的 Docker
 
 </details>
 
-## 下载量统计图
+<!-- ## 下载量统计图
 
 <details>
 <summary><b>点击展开查看图表</b></summary>
 
 [![下载量统计图](https://release-monitor.com/chart/dtapps/alpine.svg?stable=5)](https://release-monitor.com/#/dtapps/alpine)
 
-</details>
+</details> -->
