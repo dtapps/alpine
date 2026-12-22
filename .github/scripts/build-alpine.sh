@@ -510,9 +510,10 @@ mirror_to_dockerhub() ( # $1=标签名
   tag=$1
   create_tag_with_retry "${DOCKERHUB_IMAGE}:${tag}" "${IMAGE}:${tag}"
 )
-DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE:-dtapps/alpine}"
+DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE:-}"
 DOCKERHUB_PUSHED="false"
 if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+  [ -n "${DOCKERHUB_IMAGE}" ] || die "已配置 Docker Hub 凭据但缺少 DOCKERHUB_IMAGE（workflow 的 env 里设置）"
   info "登录 Docker Hub（${DOCKERHUB_USERNAME}）"
   printf '%s' "${DOCKERHUB_TOKEN}" \
     | docker login -u "${DOCKERHUB_USERNAME}" --password-stdin \
