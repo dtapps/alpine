@@ -125,7 +125,7 @@ jobs:
         # 必须在 buildx builder 创建之前注册：buildkitd 启动时才探测本机支持哪些平台。
         # 原生架构（amd64 / arm64）跳过，保持纯原生构建。
         if: matrix.qemu
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: all
 

@@ -128,7 +128,7 @@ jobs:
         # 能跑哪些平台，晚注册的话 --platform linux/s390x 会被判为不支持。
         # 原生架构（amd64 / arm64）跳过这一步，保持纯原生构建。
         if: matrix.qemu
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: all
 
