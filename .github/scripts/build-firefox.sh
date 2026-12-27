@@ -85,16 +85,35 @@ case "${STAGE}" in
   build | merge) : ;;
   *) die "STAGE 只接受 build / merge，收到：${STAGE:-空}" ;;
 esac
-if [ "${STAGE}" = "build" ]; then
-  case "${ARCH}" in
-    amd64 | arm64) : ;;
-    *) die "STAGE=build 需要 ARCH=amd64 或 arm64，收到：${ARCH:-空}" ;;
+
+# ---------- 架构表 ----------
+# 只列上游 Alpine 真的发布了 firefox 包的架构（v3.25 实测）：
+#   chromium 只有 x86_64 / aarch64，firefox 还多 x86（386）与 ppc64le；
+#   armv7 / armhf / riscv64 / s390x 上游没有 firefox 包，加了也构建不出来。
+# key 同时是标签后缀与缓存后缀（<版本>-linux-<key>、buildcache-<key>），只能含标签允许字符。
+ALL_ARCHES="amd64 arm64 386 ppc64le"
+
+platform_for() ( # $1=key → buildx --platform
+  case "$1" in
+    amd64) printf 'linux/amd64\n' ;;
+    arm64) printf 'linux/arm64\n' ;;
+    386) printf 'linux/386\n' ;;
+    ppc64le) printf 'linux/ppc64le\n' ;;
+    *) return 1 ;;
   esac
+)
+
+PLATFORM="linux/amd64"
+if [ "${STAGE}" = "build" ]; then
+  [ -n "${ARCH}" ] || die "STAGE=build 需要 ARCH=<架构 key>，收到：空（可选：${ALL_ARCHES}）"
+  PLATFORM="$(platform_for "${ARCH}")" \
+    || die "未知架构：${ARCH}（可选：${ALL_ARCHES}）"
 else
   [ -z "${ARCH}" ] || die "STAGE=merge 不接受 ARCH（收到：${ARCH}）"
 fi
-# 容器解析跟随所在 Runner 的原生架构：build 阶段各架构原生跑，merge 在 amd64 上跑。
-RUN_PLATFORM="linux/${ARCH:-amd64}"
+# 容器解析跟随目标平台：build 阶段读的是该平台自己的 APKINDEX，必须进它的镜像；
+# merge 阶段在 amd64 上跑。非原生架构（386 / ppc64le）由 workflow 注册 QEMU 后模拟。
+RUN_PLATFORM="${PLATFORM}"
 
 # ---------- manifest / 体积助手 ----------
 manifest_digest_for() ( # $1=镜像引用 $2=arch
@@ -389,7 +408,7 @@ info "基座        ${BASE_VERSION_REF}@${BASE_DIGEST}"
 # 写进元数据的值是 per-arch 标记（而不是某一个架构的指纹，免得误导）。
 APK_INDEX_DIGEST="per-arch"
 if [ "${STAGE}" = "build" ] && [ "${CACHE}" = "on" ]; then
-  info "解析 APK 仓库索引指纹（缓存击穿点，linux/${ARCH}）"
+  info "解析 APK 仓库索引指纹（缓存击穿点，${PLATFORM}）"
   APK_INDEX_DIGEST="$(resolve_apk_index_digest "${BASE_VERSION_REF}@${BASE_DIGEST}")"
   if [ -z "${APK_INDEX_DIGEST}" ]; then
     warn "APK 索引解析失败，本次关闭缓存（全量重建）"
@@ -416,10 +435,11 @@ COMMON_ARGS="--pull --provenance=false --sbom=false ${EXPECTED_ARG} \
   --build-arg BUILD_DATE=${BUILD_DATE} \
   --build-arg BUILD_REVISION=${BUILD_REVISION}"
 
-# ---------- 5. 原生单架构构建（STAGE=build） ----------
-# 每个架构在自己的原生 Runner 上构建一次，只推 <版本>-linux-<arch>；
+# ---------- 5. 单架构构建（STAGE=build） ----------
+# 每个架构在自己的 job 里构建一次，只推 <版本>-linux-<arch>；amd64 / arm64 是原生
+# Runner，386 / ppc64le 由 workflow 注册 QEMU 后模拟（上游只有这两个额外架构有 firefox 包）。
 # 多架构 <版本> 与 latest / minor 由 merge 阶段产生，冒烟失败时它们不会动。
-# 缓存 ref 按架构拆分：两个原生 Runner 并行写同一个 ref 会互相覆盖。
+# 缓存 ref 按架构拆分：matrix 并行写同一个 ref 会互相覆盖。
 if [ "${STAGE}" = "build" ]; then
   CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"
   CACHE_FROM_READY=""
@@ -435,7 +455,7 @@ if [ "${STAGE}" = "build" ]; then
   build_image() (
     mode=$1
     # shellcheck disable=SC2086 # COMMON_ARGS 需要按空格拆开
-    set -- -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "linux/${ARCH}" ${COMMON_ARGS}
+    set -- -t "${IMAGE}:${STAMP}-linux-${ARCH}" --platform "${PLATFORM}" ${COMMON_ARGS}
     case "${mode}" in
       on)
         if [ -n "${CACHE_FROM_READY}" ]; then
@@ -450,20 +470,20 @@ if [ "${STAGE}" = "build" ]; then
     docker buildx build "$@"
   )
 
-  info "构建 ${IMAGE}:${STAMP}-linux-${ARCH}（linux/${ARCH}）"
+  info "构建 ${IMAGE}:${STAMP}-linux-${ARCH}（${PLATFORM}）"
   if [ "${CACHE}" = "off" ]; then
-    build_image off || die "docker buildx build 失败（CACHE=off）"
+    build_image off || die "docker buildx build 失败（${PLATFORM}，CACHE=off）"
   elif ! build_image on; then
     # 有的 registry 不接受 buildx 缓存清单，而且缓存导出是在镜像推完之后才报错。
     # 去掉缓存重试一次，别让当天的构建白跑。
-    warn "带缓存的构建失败：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
-    build_image plain || die "docker buildx build 失败"
+    warn "带缓存的构建失败（${PLATFORM}）：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
+    build_image plain || die "docker buildx build 失败（${PLATFORM}）"
   fi
 
   ARCH_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}-linux-${ARCH}" \
     --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
   [ -n "${ARCH_DIGEST}" ] || die "无法读取 ${IMAGE}:${STAMP}-linux-${ARCH} 的 manifest digest"
-  info "linux/${ARCH} digest ${ARCH_DIGEST}"
+  info "${PLATFORM} digest ${ARCH_DIGEST}"
 
   echo "=============================="
   echo "✅ 单架构构建完成 ${IMAGE}:${STAMP}-linux-${ARCH}"
@@ -495,27 +515,32 @@ create_tag_with_retry() ( # $1=目标标签，其余=源引用（可多个）
 
 # ---------- 6. 合并多架构清单（STAGE=merge） ----------
 # 取每个架构镜像清单的 digest（不是 <版本>-linux-<arch> 标签本身的 index digest），
-# 两个普通镜像清单合成出来的才是标准的多架构 index。
-DIGEST_AMD64="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-amd64" amd64)"
-DIGEST_ARM64="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-arm64" arm64)"
-[ -n "${DIGEST_AMD64}" ] || die "找不到 ${IMAGE}:${STAMP}-linux-amd64（amd64 构建可能未完成）"
-[ -n "${DIGEST_ARM64}" ] || die "找不到 ${IMAGE}:${STAMP}-linux-arm64（arm64 构建可能未完成）"
+# 4 个普通镜像清单合成出来的才是标准的多架构 index。
+MERGE_SOURCES=""
+SET_SEP=""
+for arch in ${ALL_ARCHES}; do
+  digest="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-${arch}" "${arch}")"
+  [ -n "${digest}" ] \
+    || die "找不到 ${IMAGE}:${STAMP}-linux-${arch}（$(platform_for "${arch}") 构建可能未完成）"
+  info "  ${arch} ${digest}"
+  MERGE_SOURCES="${MERGE_SOURCES}${SET_SEP}${IMAGE}@${digest}"
+  SET_SEP=" "
+done
 
 info "合并 ${IMAGE}:${STAMP}"
-info "  amd64 ${DIGEST_AMD64}"
-info "  arm64 ${DIGEST_ARM64}"
-create_tag_with_retry "${IMAGE}:${STAMP}" \
-  "${IMAGE}@${DIGEST_AMD64}" "${IMAGE}@${DIGEST_ARM64}" \
+# shellcheck disable=SC2086 # 这里就是要按空格拆成多个源引用
+set -- ${MERGE_SOURCES}
+create_tag_with_retry "${IMAGE}:${STAMP}" "$@" \
   || die "合并 ${IMAGE}:${STAMP} 失败（已重试 3 次）"
 
 # ---------- 7. 校验单平台标签 ----------
-# 单平台标签由两个 build job 各自推送，这里只核对它们指向的 digest 与合并后 index
+# 单平台标签由各 build job 各自推送，这里只核对它们指向的 digest 与合并后 index
 # 的条目一致。不再重打一遍：多一次 registry 写入没有收益，还会把普通镜像清单换成
 # 1 条目的 index（单平台标签的形状就变了）。
-for arch in amd64 arm64; do
+for arch in ${ALL_ARCHES}; do
   want="$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")"
   got="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-${arch}" "${arch}")"
-  [ -n "${want}" ] || die "未在 ${IMAGE}:${STAMP} 中找到 linux/${arch} 条目"
+  [ -n "${want}" ] || die "未在 ${IMAGE}:${STAMP} 中找到 $(platform_for "${arch}") 条目"
   [ "${want}" = "${got}" ] \
     || die "${IMAGE}:${STAMP}-linux-${arch} 指向 ${got:-空}，与 index 条目 ${want} 不一致"
 done
@@ -604,7 +629,12 @@ if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
   printf '%s' "${DOCKERHUB_TOKEN}" \
     | docker login -u "${DOCKERHUB_USERNAME}" --password-stdin \
     || die "docker login Docker Hub 失败"
-  for tag in "${STAMP}" "${STAMP}-linux-amd64" "${STAMP}-linux-arm64" "${MINOR}" latest; do
+  # 多架构 + minor + latest + 每个单平台标签全部对齐，Docker Hub 与 GHCR 同构
+  HUB_TAGS="${STAMP} ${MINOR} latest"
+  for arch in ${ALL_ARCHES}; do
+    HUB_TAGS="${HUB_TAGS} ${STAMP}-linux-${arch}"
+  done
+  for tag in ${HUB_TAGS}; do
     if ! docker buildx imagetools inspect "${IMAGE}:${tag}" >/dev/null 2>&1; then
       info "GHCR 上无 ${IMAGE}:${tag}，Docker Hub 跳过该标签"
       continue
@@ -624,8 +654,21 @@ DIGEST="$(docker buildx imagetools inspect "${MANIFEST_REF}" \
   --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
 [ -n "${DIGEST}" ] || DIGEST="unknown"
 DIGEST_SHORT="$(printf '%s' "${DIGEST#sha256:}" | cut -c1-12)"
-SIZE_AMD64="$(image_size_mb "${MANIFEST_REF}" amd64)"
-SIZE_ARM64="$(image_size_mb "${MANIFEST_REF}" arm64)"
+# 每个平台各记一份体积：firefox_image_size / _arm64 是既有 key（徽章在用），
+# 其余平台汇总进 firefox_image_sizes。
+FIREFOX_SIZES=""
+SIZE_AMD64="unknown"
+SIZE_ARM64="unknown"
+SET_SEP=""
+for arch in ${ALL_ARCHES}; do
+  mb="$(image_size_mb "${MANIFEST_REF}" "${arch}")"
+  FIREFOX_SIZES="${FIREFOX_SIZES}${SET_SEP}${arch}=${mb}"
+  SET_SEP=" "
+  case "${arch}" in
+    amd64) SIZE_AMD64="${mb}" ;;
+    arm64) SIZE_ARM64="${mb}" ;;
+  esac
+done
 BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 mkdir -p "$(dirname "${ANNOTATION_FILE}")"
@@ -637,6 +680,7 @@ cat >"${ANNOTATION_FILE}" <<EOF
   "firefox_image_digest_short": "${DIGEST_SHORT}",
   "firefox_image_size": "${SIZE_AMD64}",
   "firefox_image_size_arm64": "${SIZE_ARM64}",
+  "firefox_image_sizes": "${FIREFOX_SIZES}",
   "firefox_base_image": "${BASE_VERSION_REF}",
   "firefox_base_digest": "${BASE_DIGEST}",
   "firefox_apk_index_digest": "${APK_INDEX_DIGEST}",
@@ -658,7 +702,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
 fi
 
 info "digest    ${DIGEST}"
-info "size      amd64 ${SIZE_AMD64} / arm64 ${SIZE_ARM64}"
+info "size      ${FIREFOX_SIZES}"
 info "firefox  ${FIREFOX_VERSION}"
 info "元数据    ${ANNOTATION_FILE}"
 

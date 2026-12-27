@@ -3,7 +3,7 @@
 #
 #   产物：ghcr.io/<owner>/<repo>/firefox  （本仓库即 ghcr.io/dtapps/alpine/firefox）
 #         标签与 Alpine 基座一致：<alpine 版本> / <major.minor> / latest
-#         与 <版本>-linux-{amd64,arm64}
+#         与 <版本>-linux-{amd64,arm64,386,ppc64le}
 #   实现：GitHub 侧独立维护一份（有意复制，不与 CNB 共用）
 #         · Dockerfile  .github/docker/Dockerfile.firefox
 #         · 构建脚本    .github/scripts/build-firefox.sh
@@ -13,17 +13,20 @@
 #         build-alpine workflow 产出；定时任务排在它之后 2 小时（00:05 UTC → 02:05 UTC）。
 #         基座不存在时构建直接失败，不会退回官方 alpine。
 #
-#   构建：两个原生 Runner 并行，各构建一个架构（不用 QEMU 跨架构）：
-#         · ubuntu-26.04     → linux/amd64
-#         · ubuntu-26.04-arm → linux/arm64
-#         两者推 <版本>-linux-<arch> 后，merge job 合并成多架构清单。
+#   构建：matrix 每个架构一个 job（4 个平台，= 上游真的发布 firefox 包的架构）：
+#         · amd64 / arm64 用原生 Runner
+#         · 386 / ppc64le 在 amd64 Runner 上注册 QEMU 后模拟（运行期要跑
+#           firefox --version 与渲染冒烟，模拟下会明显变慢）
+#         · armv7 / armhf / riscv64 / s390x 上游没有 firefox 包，做不了
+#         各推 <版本>-linux-<arch> 后，merge job 合并成多架构清单。
 #
 #   触发：schedule（每天跟上游）/ workflow_dispatch
 #         只有这两条：不在 push / pull_request 上自动构建。
 #
 # 与 CNB 版的差异（复制之后各自演进）：
 #   1. 定时任务 02:05 UTC（GitHub cron 只认 UTC）；
-#   2. 两个原生 Runner 各建一个架构，merge job 合并清单、冒烟、提升标签；
+#   2. 这里用 matrix 把 4 个架构并行跑（CNB 只有 amd64/arm64 两种原生 Runner，
+#      所以那边仍是 2 个架构）；merge job 合并清单、冒烟、提升标签；
 #      firefox 的闭包很大，构建前先释放磁盘；
 #   3. 层缓存用 registry 缓存（type=registry，<镜像>:buildcache-<arch>）；
 #   4. 元数据写 .github/annotation-firefox.json，供 Step Summary / artifact 使用。
@@ -33,6 +36,7 @@
 # ===================================================================
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
+# https://github.com/docker/setup-qemu-action
 # https://github.com/docker/setup-buildx-action
 # https://github.com/actions/upload-artifact
 name: build-firefox
@@ -87,14 +91,25 @@ jobs:
   build:
     name: build (${{ matrix.arch }})
     strategy:
-      # 一个架构失败不取消另一个：两边都跑完才便于对比日志
+      # 一个架构失败不取消其他架构：都跑完才便于对比日志
       fail-fast: false
       matrix:
+        # 只列上游 Alpine 真的发布 firefox 包的架构：amd64 / arm64 / 386 / ppc64le。
+        # armv7 / armhf / riscv64 / s390x 上游没有 firefox 包，加了也构建不出来。
         include:
           - arch: amd64
             runner: ubuntu-26.04
+            qemu: false
           - arch: arm64
             runner: ubuntu-26.04-arm
+            qemu: false
+          # 非原生：注册 binfmt 后由 QEMU 模拟（386 / ppc64le 都在 amd64 Runner 上）
+          - arch: '386'
+            runner: ubuntu-26.04
+            qemu: true
+          - arch: ppc64le
+            runner: ubuntu-26.04
+            qemu: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -103,15 +118,22 @@ jobs:
 
       - name: 准备 Runner
         # runner 临时盘约 14 GiB：删掉无关的预装 SDK，避免构建期 no space left on device。
-        # amd64 / arm64 与三个镜像共用 prepare.sh。
+        # 各架构的 job 与三个镜像共用 prepare.sh。
         run: sh .github/scripts/prepare.sh
 
+      - name: 注册跨架构模拟（QEMU）
+        # 必须在 buildx builder 创建之前注册：buildkitd 启动时才探测本机支持哪些平台。
+        # 原生架构（amd64 / arm64）跳过，保持纯原生构建。
+        if: matrix.qemu
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: all
+
       - name: 初始化 buildx
-        # docker-container driver 才能推送 manifest list；
-        # 原生 Runner 只构建本机架构，不需要 QEMU。
+        # docker-container driver 才能推送 manifest list
         uses: docker/setup-buildx-action@v4
 
-      - name: 构建并推送单架构镜像（原生 ${{ matrix.arch }}）
+      - name: 构建并推送单架构镜像（${{ matrix.arch }}）
         # 镜像名、revision、source 等由脚本从 Actions 内置变量派生，不必在这里拼：
         #   IMAGE         ← ghcr.io + GITHUB_REPOSITORY（小写）+ /firefox
         #   REGISTRY_USER ← GITHUB_ACTOR

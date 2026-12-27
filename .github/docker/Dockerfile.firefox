@@ -5,8 +5,9 @@
 #   本文件        → ghcr.io/dtapps/alpine/firefox:<alpine 版本>
 #
 # 发布标签与 Alpine 基础镜像同一套契约：<alpine 版本> / <major.minor> / latest
-# 与 <alpine 版本>-linux-{amd64,arm64}。CI 只发布这一个中性镜像；-cjk 不再发布，
-# 需要的下游用 WITH_CJK=1 自行派生。
+# 与 <alpine 版本>-linux-{amd64,arm64,386,ppc64le}（= 上游真的发布 firefox 包的
+# 架构；armv7 / armhf / riscv64 / s390x 没有 firefox 包，做不出来）。
+# CI 只发布这一个中性镜像；-cjk 不再发布，需要的下游用 WITH_CJK=1 自行派生。
 #
 # 这是 .cnb/docker/Dockerfile.firefox 的 GitHub 侧副本：两个平台有意各留一份，
 # 不互相引用。改镜像内容（装包、字体、时区、基座参数）时两处都要改。
