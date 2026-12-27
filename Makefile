@@ -56,7 +56,7 @@ format-shell:
 
 # 格式化/修复项目
 .PHONY: format
-format: fetch-scripts format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell
+format: format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell
 
 # 按 GIT_REMOTE 顺序先全部拉取合并，再统一推送（保留本地未提交改动）
 .PHONY: sync

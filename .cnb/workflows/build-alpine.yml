@@ -6,6 +6,11 @@
 #   merge pipeline（cnb:arch:amd64）    → 等两个架构就绪，合并成 <alpine 版本>，
 #                                         冒烟通过后提升 <major.minor> / latest
 #
+# 为什么只有两个架构：CNB 的 dockerd 在非特权容器里，注册不了 binfmt
+# （`docker run --privileged` 被 runc 拒在挂 sysfs 那步），ppc64le / riscv64 / s390x
+# 这类架构跑不起来。上游 alpine 官方镜像的另外 6 个架构（386 / armv6 / armv7 /
+# ppc64le / riscv64 / s390x）由 GitHub 侧产出，那边有真 QEMU，覆盖全部 8 个平台。
+#
 # 三条 pipeline 由同一事件触发、并行启动；build 侧用 cnb:resolve 通知，
 # merge 侧用 cnb:await 等待。一个 key 只能 resolve 一次，所以两个架构各用一个 key。
 # 任一架构构建失败时 resolve 不会执行，死锁检测会让 merge 直接失败。
@@ -119,10 +124,11 @@
 
 '**':
   # 手动按钮：通过页面自定义按钮触发（web_trigger_build_alpine）。
-  # 三条 pipeline 并行：原生 amd64 / arm64 各构建一个架构，merge 等两者完成后
-  # 合并成多架构 <alpine 版本> 并发布。基座默认 alpine:latest（每次跟上游），
-  # 脚本解析出实际版本后直接用它当标签（同名标签每次重建覆盖），latest / minor 在
-  # 冒烟通过后按 digest 提升；要钉住某次产物请用元数据里记录的 digest。
+  # 三条 pipeline 并行：原生 amd64 / arm64 各构建一个架构（其余 6 个平台只在
+  # GitHub 侧产出），merge 等两者完成后合并成多架构 <alpine 版本> 并发布。
+  # 基座默认 alpine:latest（每次跟上游），脚本解析出实际版本后直接用它当标签
+  # （同名标签每次重建覆盖），latest / minor 在冒烟通过后按 digest 提升；
+  # 要钉住某次产物请用元数据里记录的 digest。
   web_trigger_build_alpine:
     - *build_alpine_amd64
     - *build_alpine_arm64

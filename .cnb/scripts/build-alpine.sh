@@ -2,14 +2,16 @@
 # ===================================================================
 # 两阶段构建并推送 Alpine 基础镜像（CNB）
 #
-#   STAGE=build → 在原生 Runner（cnb:arch:amd64 / cnb:arch:arm64:v8）上构建
-#                 单架构镜像并推 <alpine 版本>-linux-<arch>
+#   STAGE=build → 在原生 Runner 上构建单架构镜像并推 <alpine 版本>-linux-<arch>
 #   STAGE=merge → 把两份单架构清单合成多架构 <alpine 版本>，冒烟通过后提升
 #                 <major.minor> / latest，并写元数据
 #
 # 设计约束（改之前先读，五条互相牵制）：
-#   1. 两个架构各在自己的原生 Runner 上构建一次，不用 QEMU；单平台标签就是
-#      各自的构建产物，多架构 <版本> 由 merge 把两份清单拼成一个 index。
+#   1. CNB 侧只产 amd64 / arm64 两个原生架构：CNB 的 dockerd 在非特权容器里，
+#      注册不了 binfmt（`docker run --privileged` 会被 runc 拒在挂 sysfs 那步），
+#      ppc64le / riscv64 / s390x 等架构跑不起来。其余平台由 GitHub 侧产出
+#      （那边有真 QEMU，覆盖上游 alpine 官方镜像的全部 8 个架构）。
+#      单平台标签就是各自的构建产物，多架构 <版本> 由 merge 把两份清单拼成一个 index。
 #      层缓存按架构拆开（buildcache-<arch>），否则两条并行 pipeline 会互相覆盖。
 #   2. 基座跟随上游：Dockerfile 的 ARG ALPINE_VERSION 默认 latest，定时任务
 #      每天重建就能吃到新补丁甚至新小版本；具体版本由脚本解析成 3.25.1 这种
@@ -61,20 +63,43 @@ case "${_selfcheck:-missing}" in
 esac
 
 # ---------- 阶段与目标架构 ----------
-# 同一个事件并行起三条 pipeline：build amd64 / build arm64 原生各构建一个架构，
-# merge 用 cnb:await 等两个 key 就绪后再合并，所以这里必须按 STAGE 分流。
+# 同一个事件并行起三条 pipeline：amd64 Runner 构建一组架构、arm64 Runner 构建
+# 另一组，merge 用 cnb:await 等两个 key 就绪后再合并，所以这里必须按 STAGE 分流。
 case "${STAGE}" in
   build | merge) : ;;
   *) die "STAGE 只接受 build / merge，收到：${STAGE:-空}" ;;
 esac
-if [ "${STAGE}" = "build" ]; then
-  case "${ARCH}" in
-    amd64 | arm64) : ;;
-    *) die "STAGE=build 需要 ARCH=amd64 或 arm64，收到：${ARCH:-空}" ;;
+
+# ---------- 目标架构 ----------
+# CNB 侧只有 amd64 / arm64 两个原生架构（见文件头第 1 条），其余平台由 GitHub 侧产出。
+# key 同时是标签后缀与缓存后缀（<版本>-linux-<key>、buildcache-<key>），
+# 与 GitHub 侧同名同义，下游按 <版本>-linux-amd64 / -linux-arm64 取用时两平台一致。
+CNB_ARCHES="amd64 arm64"
+
+platform_for() ( # $1=key → buildx --platform
+  case "$1" in
+    amd64) printf 'linux/amd64\n' ;;
+    arm64) printf 'linux/arm64\n' ;;
+    *) return 1 ;;
   esac
-  PLATFORM="linux/${ARCH}"
+)
+
+if [ "${STAGE}" = "build" ]; then
+  # 一条 pipeline 一个架构：ARCH 是主用法，ARCHES 只是同一套接口的兼容写法
+  ARCHES="${ARCHES:-${ARCH:-}}"
+  [ -n "${ARCHES}" ] || die "STAGE=build 需要 ARCH=amd64 或 arm64，收到：空"
+  for a in ${ARCHES}; do
+    platform_for "${a}" >/dev/null \
+      || die "CNB 只构建 ${CNB_ARCHES}（收到：${a}；其余平台由 GitHub 侧产出）"
+  done
+  # shellcheck disable=SC2086 # 这里就是要按空格拆成位置参数
+  set -- ${ARCHES}
+  PLATFORM="$(platform_for "$1")"
+  set --
 else
-  [ -z "${ARCH}" ] || die "STAGE=merge 不接受 ARCH（收到：${ARCH}）"
+  [ -z "${ARCHES:-}" ] || die "STAGE=merge 不接受 ARCHES（收到：${ARCHES}）"
+  ARCH=""
+  ARCHES="${CNB_ARCHES}"
   PLATFORM="linux/amd64"
 fi
 
@@ -125,7 +150,7 @@ manifest_digest_for() ( # $1=镜像引用 $2=arch
 
 # 单平台压缩体积（字节）。只对「镜像清单」求和：layers 之和 + config，
 # 与 docker pull 实际下载量一致。解析失败输出 -1（不输出假的小数字）。
-image_size_bytes() ( # $1=arch
+image_size_bytes() ( # $1=架构 key
   arch=$1
   bytes=""
   digest="$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")"
@@ -290,23 +315,11 @@ BASE_DIGEST="$(docker buildx imagetools inspect "alpine:${ALPINE_REF}" \
 # 滚动 minor 固定取 major.minor（3.25.1 → 3.25，后续把 3.25 指到最新一次）
 MINOR="$(printf '%s' "${ALPINE_REAL}" | cut -d. -f1,2)"
 
-# ---------- 3.5 解析 APK 索引指纹（缓存击穿点） ----------
-# 装包层的缓存键里会带这个值。索引不变 → 命中；任何包升级 → 重跑 apk add。
-# 解析失败就把本次降级成 CACHE=off：宁可全量重建，也不读可能过期的缓存。
-# 只在 build 阶段解析：两个架构各解析自己那份 APKINDEX，merge 阶段不构建，
-# 写进元数据的值是 per-arch 标记（而不是某一个架构的指纹，免得误导）。
+# ---------- 3.5 APK 索引指纹（缓存击穿点） ----------
+# 真正解析在第 7 段按架构逐个进行：每个架构的 APKINDEX 是各自独立的一份，
+# 必须用自己的那份算缓存键，否则换架构会误命中别的架构的装包层。
+# merge 阶段不构建，元数据里写 per-arch 标记（不是某一个架构的指纹，免得误导）。
 APK_INDEX_DIGEST="per-arch"
-if [ "${STAGE}" = "build" ] && [ "${CACHE}" = "on" ]; then
-  info "解析 APK 仓库索引指纹（缓存击穿点，linux/${ARCH}）"
-  APK_INDEX_DIGEST="$(resolve_apk_index_digest "alpine:${ALPINE_REF}" 1)"
-  if [ -z "${APK_INDEX_DIGEST}" ]; then
-    warn "APK 索引解析失败，本次关闭缓存（全量重建）"
-    CACHE="off"
-    APK_INDEX_DIGEST="unknown"
-  else
-    info "APK_INDEX_DIGEST ${APK_INDEX_DIGEST}"
-  fi
-fi
 
 # ---------- 4. 时间戳与标签 ----------
 # BUILD_DATE 取最后一次提交时间而非当前时间：同一份源码重复构建出同样的
@@ -345,26 +358,15 @@ docker buildx version || die "docker buildx 不可用"
 docker buildx inspect >/dev/null || die "buildx builder 不可用"
 
 # ---------- 7. 原生单架构构建（STAGE=build） ----------
-# 每个架构只在自己的 Runner 上构建一次，只推 <版本>-linux-<arch>；
+# 每个架构只构建一次，只推 <版本>-linux-<arch>（arch 是架构表里的 key）；
 # 多架构 <版本> 与 MINOR / latest 由 merge 阶段产生，冒烟失败时它们不会动。
 # 没有额外的不可变标签：同名标签每天被覆盖，历史只能靠元数据里的 digest 追。
 #
 # registry 缓存：每个架构写自己的 <镜像>:buildcache-<arch>，mode=min（单阶段构建，
-# 所有层都在最终镜像里，min 足够）。两条 pipeline 并行写同一个 ref 会互相覆盖。
+# 所有层都在最终镜像里，min 足够）。并行构建写同一个 ref 会互相覆盖。
 # 装包层的缓存键里带 APK_INDEX_DIGEST（按架构解析的 APKINDEX 指纹）：
-# 上游没变化时命中，有包升级时重跑 apk add。
+# 上游没变化时命中，有包升级时重跑 apk add。指纹必须按架构逐个解析。
 if [ "${STAGE}" = "build" ]; then
-  CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"
-  CACHE_FROM_READY=""
-  if [ "${CACHE}" = "on" ]; then
-    if docker buildx imagetools inspect "${CACHE_REF}" >/dev/null 2>&1; then
-      CACHE_FROM_READY=yes
-      info "缓存源 ${CACHE_REF} 可读，本次尝试命中"
-    else
-      info "缓存源 ${CACHE_REF} 还不存在，本次只写不读"
-    fi
-  fi
-
   build_image() (
     mode=$1
     set -- \
@@ -394,23 +396,52 @@ if [ "${STAGE}" = "build" ]; then
     docker buildx build "$@"
   )
 
-  info "构建 ${IMAGE}:${STAMP}-linux-${ARCH}（${PLATFORM}）"
-  if [ "${CACHE}" = "off" ]; then
-    build_image off || die "docker buildx build 失败（CACHE=off）"
-  elif ! build_image on; then
-    # 有的 registry 不接受 buildx 缓存清单，而且缓存导出是在镜像推完之后才报错。
-    # 去掉缓存重试一次，别让当天的构建白跑。
-    warn "带缓存的构建失败：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
-    build_image plain || die "docker buildx build 失败"
-  fi
+  for arch in ${ARCHES}; do
+    ARCH="${arch}"
+    PLATFORM="$(platform_for "${ARCH}")"
+    APK_INDEX_DIGEST="per-arch"
+    if [ "${CACHE}" = "on" ]; then
+      info "解析 APK 仓库索引指纹（缓存击穿点，${PLATFORM}）"
+      APK_INDEX_DIGEST="$(resolve_apk_index_digest "alpine:${ALPINE_REF}" 1)"
+      if [ -z "${APK_INDEX_DIGEST}" ]; then
+        warn "APK 索引解析失败（${PLATFORM}），本次关闭缓存（全量重建）"
+        CACHE="off"
+        APK_INDEX_DIGEST="unknown"
+      else
+        info "APK_INDEX_DIGEST ${APK_INDEX_DIGEST}"
+      fi
+    fi
 
-  ARCH_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}-linux-${ARCH}" \
-    --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
-  [ -n "${ARCH_DIGEST}" ] || die "无法读取 ${IMAGE}:${STAMP}-linux-${ARCH} 的 manifest digest"
-  info "linux/${ARCH} digest ${ARCH_DIGEST}"
+    CACHE_REF="${IMAGE}:${CACHE_REF_SUFFIX}-${ARCH}"
+    CACHE_FROM_READY=""
+    if [ "${CACHE}" = "on" ]; then
+      if docker buildx imagetools inspect "${CACHE_REF}" >/dev/null 2>&1; then
+        CACHE_FROM_READY=yes
+        info "缓存源 ${CACHE_REF} 可读，本次尝试命中"
+      else
+        info "缓存源 ${CACHE_REF} 还不存在，本次只写不读"
+      fi
+    fi
+
+    info "构建 ${IMAGE}:${STAMP}-linux-${ARCH}（${PLATFORM}）"
+    if [ "${CACHE}" = "off" ]; then
+      build_image off || die "docker buildx build 失败（${PLATFORM}，CACHE=off）"
+    elif ! build_image on; then
+      # 有的 registry 不接受 buildx 缓存清单，而且缓存导出是在镜像推完之后才报错。
+      # 去掉缓存重试一次，别让当天的构建白跑。
+      warn "带缓存的构建失败（${PLATFORM}）：可能是 registry 不支持 buildx 缓存清单，去掉缓存重试一次"
+      build_image plain || die "docker buildx build 失败（${PLATFORM}）"
+    fi
+
+    ARCH_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}-linux-${ARCH}" \
+      --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
+    [ -n "${ARCH_DIGEST}" ] \
+      || die "无法读取 ${IMAGE}:${STAMP}-linux-${ARCH} 的 manifest digest"
+    info "${PLATFORM} digest ${ARCH_DIGEST}"
+  done
 
   echo "=============================="
-  echo "✅ 单架构构建完成 ${IMAGE}:${STAMP}-linux-${ARCH}"
+  echo "✅ 单架构构建完成 ${IMAGE}:${STAMP}-linux-<arch>（$(printf '%s' "${ARCHES}" | tr ' ' ',')）"
   echo "=============================="
   exit 0
 fi
@@ -508,16 +539,16 @@ put_manifest_body() (
   printf '%s\n' "${got:-unknown}"
 )
 
-# $1=arch → 输出多架构 index 里的一条 descriptor（带 platform）。
+# $1=架构 key → 输出多架构 index 里的一条 descriptor（带 platform）。
 # 单架构产物可能是 index（带 attestation），也可能是普通清单，统一先用
 # manifest_digest_for 定位到该架构的镜像清单，再取它的 mediaType 与字节数：
-# 这样多架构 index 里只有两个镜像清单条目，不会嵌套 index。
+# 这样多架构 index 里只有镜像清单条目，不会嵌套 index。
 manifest_entry() (
   arch=$1
   digest="$(manifest_digest_for "${IMAGE}:${STAMP}-linux-${arch}" "${arch}")"
   [ -n "${digest}" ] \
     || {
-      warn "找不到 ${IMAGE}:${STAMP}-linux-${arch} 的 linux/${arch} 清单"
+      warn "找不到 ${IMAGE}:${STAMP}-linux-${arch} 的 $(platform_for "${arch}") 清单"
       return 1
     }
   body="$(mktemp)"
@@ -546,28 +577,34 @@ manifest_entry() (
 # 不复制任何层 blob。STAMP 在 merge 阶段重新解析一次：三条 pipeline 同时启动，
 # 基座同一个 latest（或同一个 version 入参）解析出的版本一致；万一上游恰好在
 # 两次解析之间换版，下面会因找不到对应的单架构标签而明确失败，不会合出坏清单。
-ENTRY_AMD64="$(manifest_entry amd64)" \
-  || die "读取 ${IMAGE}:${STAMP}-linux-amd64 清单失败（amd64 构建可能未完成）"
-ENTRY_ARM64="$(manifest_entry arm64)" \
-  || die "读取 ${IMAGE}:${STAMP}-linux-arm64 清单失败（arm64 构建可能未完成）"
-info "合并 ${IMAGE}:${STAMP}"
-info "  amd64 ${ENTRY_AMD64}"
-info "  arm64 ${ENTRY_ARM64}"
+info "合并 ${IMAGE}:${STAMP}（$(printf '%s' "${ARCHES}" | tr ' ' ',')）"
+ENTRIES=""
+ENTRY_COUNT=0
+DOCKER_CHILD_COUNT=0
+SET_SEP=""
+for arch in ${ARCHES}; do
+  entry="$(manifest_entry "${arch}")" \
+    || die "读取 ${IMAGE}:${STAMP}-linux-${arch} 清单失败（$(platform_for "${arch}") 构建可能未完成）"
+  info "  ${arch} ${entry}"
+  ENTRIES="${ENTRIES}${SET_SEP}${entry}"
+  SET_SEP=","
+  ENTRY_COUNT=$((ENTRY_COUNT + 1))
+  case "${entry}" in
+    *"${DOCKER_MANIFEST_MEDIA}"*) DOCKER_CHILD_COUNT=$((DOCKER_CHILD_COUNT + 1)) ;;
+  esac
+done
 
-# 外层清单的 mediaType 跟子清单走：两个架构都是 Docker v2 镜像清单时写 manifest list，
+# 外层清单的 mediaType 跟子清单走：所有架构都是 Docker v2 镜像清单时写 manifest list，
 # 其余写 OCI index —— 与 GitHub 侧 imagetools create 的判定一致，不产出
 # 「OCI index 指向 Docker v2 子清单」这种混合形状。
-case "${ENTRY_AMD64} ${ENTRY_ARM64}" in
-  *"${DOCKER_MANIFEST_MEDIA}"*"${DOCKER_MANIFEST_MEDIA}"*)
-    INDEX_MEDIA="application/vnd.docker.distribution.manifest.list.v2+json"
-    ;;
-esac
+if [ "${DOCKER_CHILD_COUNT}" -eq "${ENTRY_COUNT}" ]; then
+  INDEX_MEDIA="application/vnd.docker.distribution.manifest.list.v2+json"
+fi
 
 MERGE_TMP="$(mktemp -d)"
 {
   printf '{"schemaVersion":2,"mediaType":"%s","manifests":[' "${INDEX_MEDIA}"
-  printf '%s,' "${ENTRY_AMD64}"
-  printf '%s' "${ENTRY_ARM64}"
+  printf '%s' "${ENTRIES}"
   printf ']}\n'
 } >"${MERGE_TMP}/index.json"
 
@@ -577,11 +614,12 @@ put_manifest_body "${STAMP}" "${MERGE_TMP}/index.json" "${INDEX_MEDIA}" >/dev/nu
 INDEX_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}" \
   --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
 [ -n "${INDEX_DIGEST}" ] || die "合并 ${IMAGE}:${STAMP} 后读不到 digest"
-for arch in amd64 arm64; do
+# 逐条核对：两个架构都必须真的出现在合并后的 index 里，否则下游按该平台拉取会落空
+for arch in ${ARCHES}; do
   [ -n "$(manifest_digest_for "${IMAGE}:${STAMP}" "${arch}")" ] \
-    || die "合并后的 ${IMAGE}:${STAMP} 缺少 linux/${arch} 条目"
+    || die "合并后的 ${IMAGE}:${STAMP} 缺少 $(platform_for "${arch}") 条目"
 done
-info "合并完成 ${IMAGE}:${STAMP} ← ${INDEX_DIGEST}"
+info "合并完成 ${IMAGE}:${STAMP} ← ${INDEX_DIGEST}（${ENTRY_COUNT} 个平台）"
 
 # ---------- 9. 冒烟测试（amd64，只跑一次） ----------
 # 六项断言：基座版本、时区、源配置（腾讯云 main + community 两行）、八个命令可用性、OCI 版本标签。
@@ -633,8 +671,22 @@ done
 INDEX_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${STAMP}" \
   --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
 DIGEST_SHORT="$(printf '%s' "${INDEX_DIGEST#sha256:}" | cut -c1-12)"
-SIZE_AMD64="$(image_size_mb amd64)"
-SIZE_ARM64="$(image_size_mb arm64)"
+# 每个入 index 的平台各记一份体积：image_size / image_size_arm64 是既有 key（徽章在用），
+# 两个平台各记一份体积：image_size / image_size_arm64 是既有 key（徽章在用），
+# image_sizes 是同一份数据的合并写法，便于一眼看全。
+SIZE_AMD64="unknown"
+SIZE_ARM64="unknown"
+IMAGE_SIZES=""
+SET_SEP=""
+for arch in ${ARCHES}; do
+  mb="$(image_size_mb "${arch}")"
+  IMAGE_SIZES="${IMAGE_SIZES}${SET_SEP}${arch}=${mb}"
+  SET_SEP=" "
+  case "${arch}" in
+    amd64) SIZE_AMD64="${mb}" ;;
+    arm64) SIZE_ARM64="${mb}" ;;
+  esac
+done
 
 # 已装软件包版本（全部）：写进元数据，构建公告用它做版本 diff。
 # 直接读 apk 数据库（/lib/apk/db/installed）而不是 apk info：P:/V: 两行就是
@@ -666,6 +718,7 @@ cat >.cnb/annotation.json <<EOF
   "base_digest": "${BASE_DIGEST}",
   "image_size": "${SIZE_AMD64}",
   "image_size_arm64": "${SIZE_ARM64}",
+  "image_sizes": "${IMAGE_SIZES}",
   "apk_index_digest": "${APK_INDEX_DIGEST}",
   "apk_versions": "${APK_VERSIONS}",
   "cache": "${CACHE}",
@@ -675,7 +728,7 @@ cat >.cnb/annotation.json <<EOF
 EOF
 
 info "digest  ${INDEX_DIGEST:-unknown}"
-info "size    amd64 ${SIZE_AMD64} / arm64 ${SIZE_ARM64}"
+info "size    ${IMAGE_SIZES}"
 case "${APK_VERSIONS}" in
   unknown) info "软件包  读取失败（记为 unknown）" ;;
   *) info "软件包  $(printf '%s' "${APK_VERSIONS}" | tr ' ' '\n' | awk 'NF { n++ } END { print n + 0 }') 个" ;;

@@ -7,10 +7,12 @@
 #         · 构建脚本    .github/scripts/build-alpine.sh
 #         · 对照实现    .cnb/docker/Dockerfile.alpine + .cnb/scripts/build-alpine.sh
 #
-#   构建：两个原生 Runner 并行，各构建一个架构（不用 QEMU 跨架构）：
-#         · ubuntu-26.04     → linux/amd64
-#         · ubuntu-26.04-arm → linux/arm64
-#         两者推 <版本>-linux-<arch> 后，merge job 合并成多架构清单。
+#   构建：matrix 每个架构一个 job（8 个平台，与上游 alpine 官方镜像范围一致）：
+#         · amd64 / arm64 用原生 Runner（ubuntu-26.04 / ubuntu-26.04-arm），不模拟
+#         · 386 / ppc64le / riscv64 / s390x 在 amd64 Runner 上注册 QEMU 后模拟构建
+#         · armv6 / armv7 在 arm64 Runner 上注册 QEMU 后构建
+#         各推 <版本>-linux-<arch> 后，merge job 合并成 8 平台多架构清单。
+#         没有 loong64 / mips64 / mips64le：上游 alpine 官方镜像不发布这几个架构。
 #
 #   触发：schedule（每天跟上游）/ workflow_dispatch
 #         只有这两条：不在 push / pull_request 上自动构建。
@@ -22,14 +24,15 @@
 # （CONTRIBUTING 的硬性规则里写了这条）。
 #
 # 标签契约与 CNB 完全一致（<alpine 版本> / <major.minor> / latest /
-# <版本>-linux-{amd64,arm64}），详见 docs/github.md 与
-# docs/alpine/images-and-tags.md。
+# <版本>-linux-{amd64,arm64,386,armv6,armv7,ppc64le,riscv64,s390x}），详见
+# docs/github.md 与 docs/alpine/images-and-tags.md。
 #
 # 下游：build-chromium / build-firefox workflow 的基座就是这里产出的
 # latest / <version>，所以 00:05 UTC 必须早于两个浏览器镜像的定时任务。
 # ===================================================================
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
+# https://github.com/docker/setup-qemu-action
 # https://github.com/docker/setup-buildx-action
 # https://github.com/actions/upload-artifact
 name: build-alpine
@@ -79,14 +82,37 @@ jobs:
   build:
     name: build (${{ matrix.arch }})
     strategy:
-      # 一个架构失败不取消另一个：两边都跑完才便于对比日志
+      # 一个架构失败不取消其他架构：都跑完才便于对比日志
       fail-fast: false
       matrix:
         include:
+          # 原生：Runner 架构 = 目标架构，不注册 QEMU
           - arch: amd64
             runner: ubuntu-26.04
+            qemu: false
           - arch: arm64
             runner: ubuntu-26.04-arm
+            qemu: false
+          # 非原生：注册 binfmt 后由 QEMU 模拟。armv6 / armv7 放在 arm64 Runner 上
+          # （同一族硬件，模拟开销最小），其余 4 个放在 amd64 Runner 上。
+          - arch: armv7
+            runner: ubuntu-26.04-arm
+            qemu: true
+          - arch: armv6
+            runner: ubuntu-26.04-arm
+            qemu: true
+          - arch: '386'
+            runner: ubuntu-26.04
+            qemu: true
+          - arch: ppc64le
+            runner: ubuntu-26.04
+            qemu: true
+          - arch: riscv64
+            runner: ubuntu-26.04
+            qemu: true
+          - arch: s390x
+            runner: ubuntu-26.04
+            qemu: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -94,15 +120,23 @@ jobs:
         uses: actions/checkout@v7
 
       - name: 准备 Runner
-        # 释放预装 SDK 占用的磁盘；amd64 / arm64 与三个镜像共用 prepare.sh。
+        # 释放预装 SDK 占用的磁盘；8 个架构的 job 与三个镜像共用 prepare.sh。
         run: sh .github/scripts/prepare.sh
 
+      - name: 注册跨架构模拟（QEMU）
+        # binfmt 必须在 buildx builder 创建之前注册：buildkitd 启动时才探测本机
+        # 能跑哪些平台，晚注册的话 --platform linux/s390x 会被判为不支持。
+        # 原生架构（amd64 / arm64）跳过这一步，保持纯原生构建。
+        if: matrix.qemu
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: all
+
       - name: 初始化 buildx
-        # docker-container driver 才能推送 manifest list；
-        # 原生 Runner 只构建本机架构，不需要 QEMU。
+        # docker-container driver 才能推送 manifest list
         uses: docker/setup-buildx-action@v4
 
-      - name: 构建并推送单架构镜像（原生 ${{ matrix.arch }}）
+      - name: 构建并推送单架构镜像（${{ matrix.arch }}）
         # 镜像名、revision、source 等由脚本从 Actions 内置变量派生，不必在这里拼：
         #   IMAGE         ← ghcr.io + GITHUB_REPOSITORY（小写）
         #   REGISTRY_USER ← GITHUB_ACTOR
